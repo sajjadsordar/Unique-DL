@@ -1,0 +1,6 @@
+{
+  "name": "Unique DL",
+  "description": "All-in-one creator and social media downloader toolkit featuring YouTube utilities, multi-platform video downloaders, and phone number lookup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

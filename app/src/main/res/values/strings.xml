@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Unique DL</string>
+    <string name="app_subtitle">All-in-One API Studio</string>
+    <string name="developer_credit">App Developer: Sajjad Sordar</string>
+    <string name="secret_access_title">Secret VIP Access</string>
+    <string name="secret_access_hint">Enter secret code to disable ads</string>
+    <string name="secret_code_placeholder">Enter Code</string>
+    <string name="secret_unlock_btn">Unlock Ad-Free</string>
+    <string name="secret_invalid_code">Invalid secret code. Please try again.</string>
+    <string name="secret_unlocked_badge">VIP Ad-Free Active</string>
+    <string name="sponsored_label">Sponsored Ad</string>
+    <string name="nav_home">Master</string>
+    <string name="nav_youtube">YouTube</string>
+    <string name="nav_social">Social</string>
+    <string name="nav_utilities">Lookup</string>
+</resources>
