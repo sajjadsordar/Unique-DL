@@ -82,6 +82,35 @@ object MediaSaver {
         openExternalUrl(context, "https://t.me/+$intl")
     }
 
+    fun openInChrome(context: Context, url: String) {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("https://", ignoreCase = true) &&
+            !trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            Toast.makeText(context, "Invalid download URL", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val uri = Uri.parse(trimmed)
+        val chromePackages = listOf("com.android.chrome", "com.chrome.beta", "com.chrome.dev")
+        for (pkg in chromePackages) {
+            val chromeIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                setPackage(pkg)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val launched = runCatching {
+                context.startActivity(chromeIntent)
+                true
+            }.getOrDefault(false)
+            if (launched) {
+                Toast.makeText(context, "Downloading in Google Chrome...", Toast.LENGTH_SHORT).show()
+                return
+            }
+        }
+        // Graceful fallback if Chrome is not installed on the device
+        Toast.makeText(context, "Opening in browser to download...", Toast.LENGTH_SHORT).show()
+        openExternalUrl(context, trimmed)
+    }
+
     fun enqueueDownload(context: Context, url: String, title: String, isImage: Boolean = false) {
         val trimmed = url.trim()
         if (!trimmed.startsWith("https://", ignoreCase = true) &&
@@ -90,13 +119,18 @@ object MediaSaver {
             Toast.makeText(context, "Invalid download URL", Toast.LENGTH_SHORT).show()
             return
         }
+
+        // Automatically open Google Chrome for all video & media downloads
+        if (!isImage) {
+            openInChrome(context, trimmed)
+            return
+        }
+
         runCatching {
             val ext = when {
-                trimmed.contains(".mp3", true) -> "mp3"
                 trimmed.contains(".png", true) -> "png"
                 trimmed.contains(".webp", true) -> "webp"
-                isImage || trimmed.contains(".jpg", true) || trimmed.contains(".jpeg", true) -> "jpg"
-                else -> "mp4"
+                else -> "jpg"
             }
             val safeName = "UniqueDL_${System.currentTimeMillis()}.$ext"
             val request = DownloadManager.Request(Uri.parse(trimmed)).apply {
@@ -104,18 +138,16 @@ object MediaSaver {
                 setDescription("Downloading via Unique DL")
                 setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val dir = if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS
-                    setDestinationInExternalPublicDir(dir, safeName)
+                    setDestinationInExternalPublicDir(Environment.DIRECTORY_PICTURES, safeName)
                 } else {
-                    setDestinationInExternalFilesDir(context, Environment.DIRECTORY_DOWNLOADS, safeName)
+                    setDestinationInExternalFilesDir(context, Environment.DIRECTORY_PICTURES, safeName)
                 }
             }
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
             dm.enqueue(request)
             Toast.makeText(context, "Download started: $safeName", Toast.LENGTH_SHORT).show()
         }.onFailure {
-            Toast.makeText(context, "Opening download in browser...", Toast.LENGTH_SHORT).show()
-            openExternalUrl(context, trimmed)
+            openInChrome(context, trimmed)
         }
     }
 

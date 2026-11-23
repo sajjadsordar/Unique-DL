@@ -405,7 +405,17 @@ fun ToolResultView(
             )
             nonDuplicateLinks.forEachIndexed { idx, media ->
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable {
+                            MediaSaver.enqueueDownload(
+                                context = context,
+                                url = media.url,
+                                title = "${result.toolId.routeKey}_${idx + 1}",
+                                isImage = media.type == MediaType.IMAGE
+                            )
+                        },
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
