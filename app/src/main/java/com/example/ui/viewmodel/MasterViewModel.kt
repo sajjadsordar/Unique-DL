@@ -25,52 +25,20 @@ data class MasterUiState(
     val toolInputs: Map<ApiToolId, String> = emptyMap(),
     val toolExtraParams: Map<ApiToolId, String> = emptyMap(),
     val recentRuns: List<RecentRunItem> = emptyList(),
-    val showSecretDialog: Boolean = false,
     val showDeveloperDialog: Boolean = false,
-    val secretCodeError: String? = null,
-    val secretJustUnlocked: Boolean = false,
-    val showSponsoredAdOverlay: Boolean = false,
     val totalExecutions: Int = 0
 )
 
 class MasterViewModel(application: Application) : AndroidViewModel(application) {
 
-    companion object {
-        // Cooldown after user presses Back from the sponsored ad: won't fire again for 45 seconds
-        private const val AD_COOLDOWN_MS = 45_000L
-    }
-
     private val preferences = AppPreferences(application.applicationContext)
     private val repository = MasterApiRepository()
-
-    val isAdFreeUnlocked: StateFlow<Boolean> = preferences.isAdFreeUnlocked
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     val isDarkMode: StateFlow<Boolean> = preferences.isDarkMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     private val _uiState = MutableStateFlow(MasterUiState())
     val uiState: StateFlow<MasterUiState> = _uiState.asStateFlow()
-
-    private var lastAdDismissedAtMs: Long = 0L
-
-    /**
-     * Automatically triggers the sponsored ad overlay when the user interacts with a feature,
-     * unless VIP ad-free mode (SR+LOVE) is active or the cooldown window after pressing Back hasn't elapsed.
-     */
-    fun triggerAdIfReady() {
-        if (isAdFreeUnlocked.value) return
-        if (_uiState.value.showSponsoredAdOverlay) return
-        val now = System.currentTimeMillis()
-        if (lastAdDismissedAtMs == 0L || now - lastAdDismissedAtMs >= AD_COOLDOWN_MS) {
-            _uiState.update { it.copy(showSponsoredAdOverlay = true) }
-        }
-    }
-
-    fun dismissSponsoredAdOverlay() {
-        lastAdDismissedAtMs = System.currentTimeMillis()
-        _uiState.update { it.copy(showSponsoredAdOverlay = false) }
-    }
 
     fun updateSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
@@ -114,9 +82,6 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        // Trigger cooldown-aware ad automatically on feature usage
-        triggerAdIfReady()
-
         _uiState.update { state ->
             state.copy(
                 toolInputs = state.toolInputs + (toolId to input),
@@ -133,7 +98,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
                         id = System.currentTimeMillis(),
                         toolId = toolId,
                         inputPreview = input.take(48),
-                        statusLabel = response.badgeStatus ?: "HTTP ${response.httpStatus}",
+                        statusLabel = response.badgeStatus ?: "OK",
                         isSuccess = response.httpStatus in 200..299
                     )
                     _uiState.update { state ->
@@ -167,62 +132,12 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun openSecretDialog() {
-        _uiState.update {
-            it.copy(
-                showSecretDialog = true,
-                secretCodeError = null,
-                secretJustUnlocked = false
-            )
-        }
-    }
-
-    fun closeSecretDialog() {
-        _uiState.update {
-            it.copy(
-                showSecretDialog = false,
-                secretCodeError = null,
-                secretJustUnlocked = false
-            )
-        }
-    }
-
     fun openDeveloperDialog() {
         _uiState.update { it.copy(showDeveloperDialog = true) }
     }
 
     fun closeDeveloperDialog() {
         _uiState.update { it.copy(showDeveloperDialog = false) }
-    }
-
-    fun verifySecretCode(rawCode: String) {
-        if (rawCode.trim() == AppPreferences.SECRET_UNLOCK_CODE) {
-            viewModelScope.launch {
-                preferences.setAdFreeUnlocked(true)
-            }
-            _uiState.update {
-                it.copy(
-                    secretCodeError = null,
-                    secretJustUnlocked = true,
-                    showSponsoredAdOverlay = false
-                )
-            }
-        } else {
-            _uiState.update {
-                it.copy(
-                    secretCodeError = "Incorrect secret code. Access denied.",
-                    secretJustUnlocked = false
-                )
-            }
-        }
-    }
-
-    fun lockAdFreeMode() {
-        lastAdDismissedAtMs = 0L
-        viewModelScope.launch {
-            preferences.setAdFreeUnlocked(false)
-        }
-        _uiState.update { it.copy(secretJustUnlocked = false) }
     }
 
     fun toggleDarkMode() {

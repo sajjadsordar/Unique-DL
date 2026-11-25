@@ -1,7 +1,6 @@
 package com.example.data.network
 
 import com.example.data.model.ApiToolId
-import com.example.data.model.KeyValueInfo
 import com.example.data.model.ToolResponseResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,7 +20,7 @@ class MasterApiRepository {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .writeTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
@@ -48,32 +47,6 @@ class MasterApiRepository {
             val request = buildRequest(toolId, trimmedInput, extraParam?.trim())
             client.newCall(request).execute().use { response ->
                 val latencyMs = System.currentTimeMillis() - startTime
-                val contentType = response.header("Content-Type").orEmpty().lowercase()
-
-                // Handle direct binary image responses (e.g., AI Image Generator API)
-                if (contentType.startsWith("image/")) {
-                    val bytes = response.body?.bytes()
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        return@withContext Result.success(
-                            ToolResponseResult(
-                                toolId = toolId,
-                                httpStatus = response.code,
-                                latencyMs = latencyMs,
-                                headline = "Generated AI Artwork",
-                                badgeStatus = "IMAGE READY",
-                                badgePositive = true,
-                                imageBytes = bytes,
-                                infoFields = listOf(
-                                    KeyValueInfo("Prompt", trimmedInput, isHighlighted = true),
-                                    KeyValueInfo("Format", contentType),
-                                    KeyValueInfo("Size", "${bytes.size / 1024} KB")
-                                ),
-                                rawResponse = "Binary image stream ($contentType, ${bytes.size} bytes)\nEndpoint: ${request.url}"
-                            )
-                        )
-                    }
-                }
-
                 val bodyText = response.body?.string().orEmpty()
                 if (!response.isSuccessful && bodyText.isBlank()) {
                     return@withContext Result.failure(
@@ -103,7 +76,54 @@ class MasterApiRepository {
             .header("Accept", "application/json, text/plain, text/html, */*")
 
         return when (toolId) {
-            // 1. YT Banner Download API
+            // 1. YT Video Download API (New lmnx9.shop endpoint)
+            ApiToolId.YT_VIDEO_DL -> {
+                val httpUrl = "https://lmnx9.shop/api/download/youtube.php".toHttpUrl()
+                    .newBuilder()
+                    .addQueryParameter("url", input)
+                    .build()
+                baseHeaders
+                    .url(httpUrl)
+                    .get()
+                    .build()
+            }
+
+            // 2. TikTok Video Download API (New lmnx9.shop endpoint)
+            ApiToolId.TIKTOK_DL -> {
+                val httpUrl = "https://lmnx9.shop/api/download/tiktok.php".toHttpUrl()
+                    .newBuilder()
+                    .addQueryParameter("url", input)
+                    .build()
+                baseHeaders
+                    .url(httpUrl)
+                    .get()
+                    .build()
+            }
+
+            // 3. Facebook Video Download API (New lmnx9.shop endpoint)
+            ApiToolId.FACEBOOK_DL -> {
+                val httpUrl = "https://lmnx9.shop/api/download/facebook.php".toHttpUrl()
+                    .newBuilder()
+                    .addQueryParameter("url", input)
+                    .build()
+                baseHeaders
+                    .url(httpUrl)
+                    .get()
+                    .build()
+            }
+
+            // 4. Instagram Video Download API
+            ApiToolId.INSTAGRAM_DL -> {
+                val payload = JSONObject().put("url", input).toString()
+                baseHeaders
+                    .url("https://www.instadl.org/api/download")
+                    .header("Origin", "https://www.instadl.org")
+                    .header("Referer", "https://www.instadl.org/")
+                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+            }
+
+            // 5. YT Banner Download API
             ApiToolId.YT_BANNER -> {
                 val formBody = FormBody.Builder()
                     .add("action", "yt_banner_download")
@@ -118,7 +138,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 2. YT Video Thumbnail Download API
+            // 6. YT Video Thumbnail Download API
             ApiToolId.YT_THUMBNAIL -> {
                 val formBody = FormBody.Builder()
                     .add("action", "yt_img_download")
@@ -133,7 +153,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 3. YT Subscribe Live Count API
+            // 7. YT Subscribe Live Count API
             ApiToolId.YT_LIVE_SUBS -> {
                 val nonce = extraParam.takeUnless { it.isNullOrBlank() } ?: "50bdc1c3f9"
                 val formBody = FormBody.Builder()
@@ -150,24 +170,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 4. YT Video Download API
-            ApiToolId.YT_VIDEO_DL -> {
-                val security = extraParam.takeUnless { it.isNullOrBlank() } ?: "6a6b32605f"
-                val formBody = FormBody.Builder()
-                    .add("action", "process_video_url")
-                    .add("video_url", input)
-                    .add("security", security)
-                    .build()
-                baseHeaders
-                    .url("https://www.snapyt.app/wp-admin/admin-ajax.php")
-                    .header("Origin", "https://www.snapyt.app")
-                    .header("Referer", "https://www.snapyt.app/")
-                    .header("X-Requested-With", "XMLHttpRequest")
-                    .post(formBody)
-                    .build()
-            }
-
-            // 5. YouTube Monetized Checker API (multipart/form-data)
+            // 8. YouTube Monetization Checker API (multipart/form-data)
             ApiToolId.YT_MONETIZATION -> {
                 val multipart = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
@@ -183,7 +186,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 6. YT Title & Description Copy API (JSON array ["<videoId>"])
+            // 9. YT Title & Description Copy API (JSON array ["<videoId>"])
             ApiToolId.YT_TITLE_DESC -> {
                 val videoId = ResponseParser.extractYouTubeVideoId(input)
                 val payload = JSONArray().put(videoId).toString()
@@ -192,39 +195,6 @@ class MasterApiRepository {
                     .header("Origin", "https://www.toolsoverflow.com")
                     .header("Referer", "https://www.toolsoverflow.com/youtube/youtube-title-description-extractor")
                     .header("Accept", "text/x-component, application/json, */*")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-            }
-
-            // 7. TikTok Video Downloader API
-            ApiToolId.TIKTOK_DL -> {
-                val payload = JSONObject().put("url", input).toString()
-                baseHeaders
-                    .url("https://www.tiksnap.es/api/search")
-                    .header("Origin", "https://www.tiksnap.es")
-                    .header("Referer", "https://www.tiksnap.es/")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-            }
-
-            // 8. Instagram Video Downloader API
-            ApiToolId.INSTAGRAM_DL -> {
-                val payload = JSONObject().put("url", input).toString()
-                baseHeaders
-                    .url("https://www.instadl.org/api/download")
-                    .header("Origin", "https://www.instadl.org")
-                    .header("Referer", "https://www.instadl.org/")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-            }
-
-            // 9. Facebook Video Downloader API
-            ApiToolId.FACEBOOK_DL -> {
-                val payload = JSONObject().put("url", input).toString()
-                baseHeaders
-                    .url("https://fdownloader.vn/api/download")
-                    .header("Origin", "https://fdownloader.vn")
-                    .header("Referer", "https://fdownloader.vn/")
                     .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                     .build()
             }

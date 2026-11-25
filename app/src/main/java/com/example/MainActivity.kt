@@ -53,8 +53,6 @@ import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
 import com.example.ui.components.DeveloperProfileDialog
 import com.example.ui.components.LiveDateTimeBar
-import com.example.ui.components.SecretCodeDialog
-import com.example.ui.components.SponsoredAdFullScreenOverlay
 import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.SocialHubScreen
 import com.example.ui.screens.ToolDetailScreen
@@ -84,7 +82,7 @@ private enum class TopLevelDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    HOME("home", "Master", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
+    HOME("home", "Home", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
     YOUTUBE("youtube", "YouTube", Icons.Rounded.PlayCircle, Icons.Outlined.PlayCircle),
     SOCIAL("social", "Social", Icons.Rounded.Download, Icons.Outlined.Download),
     UTILITIES("utilities", "Lookup", Icons.Rounded.PhoneInTalk, Icons.Outlined.PhoneInTalk)
@@ -96,7 +94,6 @@ private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
 private fun UniqueDlApp(viewModel: MasterViewModel) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val isAdFreeUnlocked by viewModel.isAdFreeUnlocked.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
     val backStackEntry by navController.currentBackStackEntryAsState()
@@ -104,8 +101,6 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
     val isTopLevel = TopLevelDestination.entries.any { it.route == currentRoute }
 
     val navigateToTool: (ApiToolId) -> Unit = { toolId ->
-        // Trigger cooldown-controlled sponsored ad automatically when opening a tool
-        viewModel.triggerAdIfReady()
         navController.navigate("tool/${toolId.routeKey}") {
             launchSingleTop = true
         }
@@ -157,7 +152,7 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MaterialTheme.colorScheme.primary,
                                     selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
                                     unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                                     unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -195,7 +190,7 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Live Date, Day & Time bar always visible at the top
+                    // Live Bangladesh Date, Day & Time bar at top
                     LiveDateTimeBar(
                         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
                     )
@@ -209,7 +204,7 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                             composable(TopLevelDestination.HOME.route) {
                                 MasterDashboardScreen(
                                     uiState = uiState,
-                                    isAdFreeUnlocked = isAdFreeUnlocked,
+                                    isDarkMode = isDarkMode,
                                     onSearchChange = viewModel::updateSearchQuery,
                                     onCategorySelect = viewModel::selectCategory,
                                     onToolClick = navigateToTool,
@@ -217,8 +212,8 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                                         viewModel.updateToolInput(toolId, text)
                                         navigateToTool(toolId)
                                     },
-                                    onOpenDeveloperDialog = viewModel::openDeveloperDialog,
-                                    onOpenSecretDialog = viewModel::openSecretDialog
+                                    onToggleTheme = viewModel::toggleDarkMode,
+                                    onOpenDeveloperDialog = viewModel::openDeveloperDialog
                                 )
                             }
 
@@ -267,32 +262,12 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
         }
     }
 
-    // Secret VIP Code Modal (Code: SR+LOVE)
-    SecretCodeDialog(
-        visible = uiState.showSecretDialog,
-        isAdFreeUnlocked = isAdFreeUnlocked,
-        errorMessage = uiState.secretCodeError,
-        justUnlocked = uiState.secretJustUnlocked,
-        onDismiss = viewModel::closeSecretDialog,
-        onSubmitCode = viewModel::verifySecretCode,
-        onLockAdFree = viewModel::lockAdFreeMode
-    )
-
-    // Developer Profile & Settings Dialog (Sajjad Sordar)
+    // Developer Info & Theme Settings Dialog
     DeveloperProfileDialog(
         visible = uiState.showDeveloperDialog,
-        isAdFreeUnlocked = isAdFreeUnlocked,
         isDarkMode = isDarkMode,
         totalExecutions = uiState.totalExecutions,
         onDismiss = viewModel::closeDeveloperDialog,
-        onToggleDarkMode = viewModel::toggleDarkMode,
-        onOpenSecretAccess = viewModel::openSecretDialog
-    )
-
-    // Cooldown-controlled Full-Screen Sponsored Ad Overlay (disabled completely when SR+LOVE is unlocked)
-    SponsoredAdFullScreenOverlay(
-        visible = uiState.showSponsoredAdOverlay && !isAdFreeUnlocked,
-        onBackDismiss = viewModel::dismissSponsoredAdOverlay,
-        onOpenSecretCode = viewModel::openSecretDialog
+        onToggleDarkMode = viewModel::toggleDarkMode
     )
 }

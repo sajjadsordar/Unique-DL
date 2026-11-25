@@ -363,6 +363,10 @@ object ResponseParser {
         val keys = obj.keys()
         while (keys.hasNext()) {
             val key = keys.next()
+            val lowerKey = key.lowercase(Locale.US)
+            if (lowerKey in setOf("developer", "website", "telegram", "credit", "credits", "channel_link", "powered_by", "api_owner")) {
+                continue
+            }
             val value = obj.opt(key) ?: continue
             if (value == JSONObject.NULL) continue
             val fullKey = if (prefix.isEmpty()) key else "$prefix.$key"
@@ -374,7 +378,8 @@ object ResponseParser {
                         .ifBlank { value.optString("download_url", "") }
                         .ifBlank { value.optString("src", "") }
                         .ifBlank { value.optString("hd", "") }
-                    if (directUrl.startsWith("http", ignoreCase = true)) {
+                        .ifBlank { value.optString("sd", "") }
+                    if (directUrl.startsWith("http", ignoreCase = true) && isUsefulMediaUrl(sanitizeUrl(directUrl))) {
                         val label = value.optString("quality", "")
                             .ifBlank { value.optString("resolution", "") }
                             .ifBlank { value.optString("label", "") }
@@ -391,7 +396,8 @@ object ResponseParser {
 
                 else -> {
                     val str = value.toString().trim()
-                    if (str.isEmpty()) continue
+                    if (str.isEmpty() || str.equals("null", true)) continue
+                    if (str.contains("lmnx9", true)) continue
                     if (str.contains("<a ", true) || str.contains("<img ", true) || str.contains("<video", true)) {
                         extractHtmlMedia(unescapePayload(str), imageUrls, mediaLinks)
                         val stripped = stripHtmlTags(str).trim()
@@ -431,7 +437,7 @@ object ResponseParser {
                         .ifBlank { item.optString("download_url", "") }
                         .ifBlank { item.optString("link", "") }
                         .ifBlank { item.optString("src", "") }
-                    if (directUrl.startsWith("http", ignoreCase = true)) {
+                    if (directUrl.startsWith("http", ignoreCase = true) && isUsefulMediaUrl(sanitizeUrl(directUrl))) {
                         val label = item.optString("quality", "")
                             .ifBlank { item.optString("resolution", "") }
                             .ifBlank { item.optString("format", "") }
@@ -450,7 +456,7 @@ object ResponseParser {
                         if (isUsefulMediaUrl(clean)) {
                             classifyUrl(clean, "${formatReadableKey(prefix)} #${i + 1}", imageUrls, mediaLinks)
                         }
-                    } else if (str.isNotEmpty() && str.length < 300) {
+                    } else if (str.isNotEmpty() && str.length < 300 && !str.contains("lmnx9", true)) {
                         infoList.add(KeyValueInfo(formatReadableKey(prefix), str))
                     }
                 }
@@ -549,7 +555,8 @@ object ResponseParser {
         val blocked = listOf(
             "w3.org", "schema.org", "fonts.googleapis", "fonts.gstatic",
             "googletagmanager", "google-analytics", "doubleclick",
-            ".css", ".js", "favicon", "wp-includes", "wp-content/plugins"
+            ".css", ".js", "favicon", "wp-includes", "wp-content/plugins",
+            "lmnx9.shop", "t.me/x_lmnx9"
         )
         return blocked.none { lower.contains(it) }
     }

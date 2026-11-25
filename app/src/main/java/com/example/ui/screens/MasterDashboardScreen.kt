@@ -29,10 +29,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -47,7 +47,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -62,25 +65,33 @@ import com.example.data.model.ToolCategory
 import com.example.data.network.ResponseParser
 import com.example.data.prefs.AppPreferences
 import com.example.ui.components.BentoToolCard
-import com.example.ui.theme.ElectricCyan
-import com.example.ui.theme.EmeraldVip
-import com.example.ui.theme.StudioIndigo
+import com.example.ui.components.toolIconFor
+import com.example.ui.theme.UdlCrimson
 import com.example.ui.viewmodel.MasterUiState
 import com.example.util.MediaSaver
 
 @Composable
 fun MasterDashboardScreen(
     uiState: MasterUiState,
-    isAdFreeUnlocked: Boolean,
+    isDarkMode: Boolean,
     onSearchChange: (String) -> Unit,
     onCategorySelect: (ToolCategory?) -> Unit,
     onToolClick: (ApiToolId) -> Unit,
     onSmartPasteDetected: (ApiToolId, String) -> Unit,
+    onToggleTheme: () -> Unit,
     onOpenDeveloperDialog: () -> Unit,
-    onOpenSecretDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+
+    val spotlightTools = remember {
+        listOf(
+            ApiToolCatalog.getSpec(ApiToolId.YT_VIDEO_DL),
+            ApiToolCatalog.getSpec(ApiToolId.TIKTOK_DL),
+            ApiToolCatalog.getSpec(ApiToolId.FACEBOOK_DL),
+            ApiToolCatalog.getSpec(ApiToolId.INSTAGRAM_DL)
+        )
+    }
 
     val filteredTools = remember(uiState.searchQuery, uiState.selectedCategory) {
         ApiToolCatalog.allTools.filter { spec ->
@@ -89,8 +100,7 @@ fun MasterDashboardScreen(
             val matchesQuery = q.isEmpty() ||
                 spec.title.contains(q, ignoreCase = true) ||
                 spec.shortTitle.contains(q, ignoreCase = true) ||
-                spec.subtitle.contains(q, ignoreCase = true) ||
-                spec.endpointLabel.contains(q, ignoreCase = true)
+                spec.subtitle.contains(q, ignoreCase = true)
             matchesCategory && matchesQuery
         }
     }
@@ -105,20 +115,75 @@ fun MasterDashboardScreen(
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Hero Header Banner
+            // Redesigned UDL Crimson-Carbon Hero Card
             item(span = { GridItemSpan(columns) }) {
-                MasterHeroHeader(
-                    isAdFreeUnlocked = isAdFreeUnlocked,
-                    onOpenDeveloperDialog = onOpenDeveloperDialog,
-                    onOpenSecretDialog = onOpenSecretDialog
+                UniqueDlHeroHeader(
+                    isDarkMode = isDarkMode,
+                    onToggleTheme = onToggleTheme,
+                    onOpenDeveloperDialog = onOpenDeveloperDialog
                 )
             }
 
-            // Smart Link Auto-Detect Strip
+            // Quick Spotlight Strip for Top Video Downloaders
+            item(span = { GridItemSpan(columns) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Quick Video Download",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        fontWeight = FontWeight.Bold
+                    )
+                    LazyRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        items(spotlightTools.size) { idx ->
+                            val spec = spotlightTools[idx]
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .clickable { onToolClick(spec.id) }
+                                    .testTag("spotlight_${spec.id.routeKey}"),
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surface,
+                                border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.42f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(spec.accentColor.copy(alpha = 0.18f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = toolIconFor(spec.id),
+                                            contentDescription = spec.shortTitle,
+                                            tint = spec.accentColor,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(9.dp))
+                                    Text(
+                                        text = spec.shortTitle,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Smart Paste & Auto-Detect Action Card
             item(span = { GridItemSpan(columns) }) {
                 Surface(
                     modifier = Modifier
@@ -127,20 +192,20 @@ fun MasterDashboardScreen(
                         .clickable {
                             val clip = MediaSaver.readClipboard(context)
                             if (clip.isNullOrBlank()) {
-                                Toast.makeText(context, "Clipboard is empty — copy a link or number first", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Copy any video link or phone number first", Toast.LENGTH_SHORT).show()
                             } else {
                                 val detected = ResponseParser.detectToolFromUrl(clip)
                                 if (detected != null) {
                                     onSmartPasteDetected(detected, clip)
                                 } else {
-                                    Toast.makeText(context, "Link not recognized — select a tool below", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Link not recognized — pick a tool below", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         }
                         .testTag("smart_paste_button"),
                     shape = RoundedCornerShape(18.dp),
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
                 ) {
                     Row(
                         modifier = Modifier
@@ -150,27 +215,28 @@ fun MasterDashboardScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(38.dp)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoFixHigh,
                                 contentDescription = "Smart paste detect",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(21.dp)
                             )
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Smart Paste & Auto-Detect",
+                                text = "Smart Link Paste",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Tap to detect YouTube, TikTok, IG, FB, X, Pin or Number",
+                                text = "Auto-detects YouTube, TikTok, FB, IG, X, Pin or Number",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -195,11 +261,11 @@ fun MasterDashboardScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("dashboard_search_input"),
-                    placeholder = { Text("Search 12 APIs (YouTube, TikTok, FB, Number...)") },
+                    placeholder = { Text("Search tools (YouTube, TikTok, FB, Number...)") },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search APIs",
+                            contentDescription = "Search tools",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     },
@@ -218,7 +284,7 @@ fun MasterDashboardScreen(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surface,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
                     )
                 )
             }
@@ -260,7 +326,7 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // Section Title
+            // Section Header
             item(span = { GridItemSpan(columns) }) {
                 Row(
                     modifier = Modifier
@@ -270,7 +336,7 @@ fun MasterDashboardScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = uiState.selectedCategory?.displayName?.plus(" Suite") ?: "All Master APIs",
+                        text = uiState.selectedCategory?.displayName?.plus(" Tools") ?: "All Downloader & Tools",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground
                     )
@@ -282,7 +348,7 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // Bento Grid of Tools
+            // Bento Grid of All Tools
             items(filteredTools, key = { it.id.routeKey }) { spec ->
                 BentoToolCard(
                     spec = spec,
@@ -290,13 +356,46 @@ fun MasterDashboardScreen(
                 )
             }
 
-            // Developer Credit & Discreet Secret Option Footer Card
+            // Clean Developer Footer Card
             item(span = { GridItemSpan(columns) }) {
-                DeveloperSignatureCard(
-                    isAdFreeUnlocked = isAdFreeUnlocked,
-                    onOpenSecretDialog = onOpenSecretDialog,
-                    onOpenDeveloperDialog = onOpenDeveloperDialog
-                )
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenDeveloperDialog),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "App Developer: ${AppPreferences.DEVELOPER_NAME}",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = "Unique DL • Ad-Free Direct Chrome Downloader",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "App settings",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
             }
 
             item(span = { GridItemSpan(columns) }) {
@@ -307,45 +406,50 @@ fun MasterDashboardScreen(
 }
 
 @Composable
-private fun MasterHeroHeader(
-    isAdFreeUnlocked: Boolean,
-    onOpenDeveloperDialog: () -> Unit,
-    onOpenSecretDialog: () -> Unit
+private fun UniqueDlHeroHeader(
+    isDarkMode: Boolean,
+    onToggleTheme: () -> Unit,
+    onOpenDeveloperDialog: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        border = BorderStroke(1.dp, UdlCrimson.copy(alpha = 0.4f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            ElectricCyan.copy(alpha = 0.14f),
-                            StudioIndigo.copy(alpha = 0.12f),
-                            MaterialTheme.colorScheme.surface
-                        )
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(UdlCrimson.copy(alpha = 0.24f), Color.Transparent),
+                            center = Offset(size.width * 0.14f, size.height * 0.25f),
+                            radius = size.width * 0.65f
+                        ),
+                        radius = size.width * 0.65f,
+                        center = Offset(size.width * 0.14f, size.height * 0.25f)
                     )
-                )
+                }
                 .padding(16.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.unique_dl_logo),
-                    contentDescription = "Unique DL Logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(54.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable(onClick = onOpenSecretDialog)
-                        .testTag("hero_logo_secret_trigger")
-                )
+                Surface(
+                    shape = RoundedCornerShape(17.dp),
+                    border = BorderStroke(1.5.dp, UdlCrimson.copy(alpha = 0.7f))
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.unique_dl_logo),
+                        contentDescription = "Unique DL Logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                    )
+                }
                 Spacer(Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -358,13 +462,12 @@ private fun MasterHeroHeader(
                         Spacer(Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(8.dp),
-                            color = if (isAdFreeUnlocked) EmeraldVip.copy(alpha = 0.18f)
-                            else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                            color = UdlCrimson.copy(alpha = 0.18f)
                         ) {
                             Text(
-                                text = if (isAdFreeUnlocked) "VIP" else "PRO",
+                                text = "CLEAN",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isAdFreeUnlocked) EmeraldVip else MaterialTheme.colorScheme.primary,
+                                color = UdlCrimson,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                             )
@@ -372,104 +475,44 @@ private fun MasterHeroHeader(
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "12 Downloader & Lookup APIs • By ${AppPreferences.DEVELOPER_NAME}",
+                        text = "All-in-One Video & Lookup Suite • By ${AppPreferences.DEVELOPER_NAME}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                IconButton(
-                    onClick = onOpenDeveloperDialog,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                        .testTag("developer_settings_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = "Developer and settings",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DeveloperSignatureCard(
-    isAdFreeUnlocked: Boolean,
-    onOpenSecretDialog: () -> Unit,
-    onOpenDeveloperDialog: () -> Unit
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (isAdFreeUnlocked) EmeraldVip.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-        )
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(onClick = onOpenDeveloperDialog)
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "App Developer: ${AppPreferences.DEVELOPER_NAME}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = if (isAdFreeUnlocked) "VIP Ad-Free Mode Unlocked" else "Unique DL • All 12 APIs Integrated",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (isAdFreeUnlocked) EmeraldVip else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(Modifier.width(10.dp))
-
-            // Dedicated Secret Option trigger pill
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onOpenSecretDialog)
-                    .testTag("footer_secret_option_btn"),
-                shape = RoundedCornerShape(12.dp),
-                color = if (isAdFreeUnlocked) EmeraldVip.copy(alpha = 0.16f)
-                else MaterialTheme.colorScheme.surfaceVariant,
-                border = BorderStroke(
-                    1.dp,
-                    if (isAdFreeUnlocked) EmeraldVip.copy(alpha = 0.5f)
-                    else MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        imageVector = if (isAdFreeUnlocked) Icons.Rounded.VerifiedUser else Icons.Rounded.Key,
-                        contentDescription = "Secret VIP Option",
-                        tint = if (isAdFreeUnlocked) EmeraldVip else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isAdFreeUnlocked) "VIP" else "Secret",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (isAdFreeUnlocked) EmeraldVip else MaterialTheme.colorScheme.onSurface
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
+                            .testTag("hero_theme_toggle_btn")
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = "Toggle dark or light theme",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onOpenDeveloperDialog,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
+                            .testTag("developer_settings_btn")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Developer info and settings",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
             }
         }

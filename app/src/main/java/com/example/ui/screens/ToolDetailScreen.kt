@@ -17,21 +17,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -87,7 +82,6 @@ fun ToolDetailScreen(
     var showAdvanced by remember { mutableStateOf(false) }
     var liveAutoRefresh by remember { mutableStateOf(false) }
 
-    // Optional real-time auto-polling for YouTube Live Sub Counter
     LaunchedEffect(liveAutoRefresh, toolId, inputText) {
         if (spec.supportsLiveRefresh && liveAutoRefresh && inputText.isNotBlank()) {
             while (liveAutoRefresh) {
@@ -104,7 +98,7 @@ fun ToolDetailScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // Custom Header Bar
+        // Header Bar
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -114,7 +108,7 @@ fun ToolDetailScreen(
                     onClick = onBack,
                     modifier = Modifier
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
                         .testTag("tool_back_btn")
                 ) {
                     Icon(
@@ -140,13 +134,13 @@ fun ToolDetailScreen(
             }
         }
 
-        // Accent Tool Banner
+        // Accent Tool Overview Banner
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.35f))
+                border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.38f))
             ) {
                 Row(
                     modifier = Modifier
@@ -161,7 +155,7 @@ fun ToolDetailScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(spec.accentColor.copy(alpha = 0.22f)),
                         contentAlignment = Alignment.Center
@@ -197,7 +191,7 @@ fun ToolDetailScreen(
             }
         }
 
-        // Input Card
+        // Clean Input Card (no Try Sample clutter)
         item {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -259,47 +253,6 @@ fun ToolDetailScreen(
                         }
                     )
 
-                    Spacer(Modifier.height(10.dp))
-
-                    // Sample & Preset Chips
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item {
-                            AssistChip(
-                                onClick = { onInputChange(spec.sampleInput) },
-                                label = { Text("Try Sample") },
-                                leadingIcon = {
-                                    Icon(
-                                        Icons.Rounded.Bolt,
-                                        contentDescription = null,
-                                        tint = spec.accentColor,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                modifier = Modifier.testTag("tool_try_sample_chip")
-                            )
-                        }
-                        if (spec.quickSamples.isNotEmpty()) {
-                            items(spec.quickSamples) { sample ->
-                                AssistChip(
-                                    onClick = { onInputChange(sample) },
-                                    label = { Text(sample) },
-                                    leadingIcon = {
-                                        Icon(
-                                            Icons.Rounded.AutoAwesome,
-                                            contentDescription = null,
-                                            tint = spec.accentColor,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    // Optional Advanced Token Parameter (for nonce / security endpoints)
                     if (spec.extraParamLabel != null) {
                         Spacer(Modifier.height(8.dp))
                         Row(
@@ -337,9 +290,8 @@ fun ToolDetailScreen(
                         }
                     }
 
-                    // Live Auto-Refresh switch for YT Live Subs
                     if (spec.supportsLiveRefresh) {
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -390,7 +342,7 @@ fun ToolDetailScreen(
                                 color = MaterialTheme.colorScheme.onPrimary
                             )
                             Spacer(Modifier.width(10.dp))
-                            Text("Connecting to API...", fontWeight = FontWeight.Bold)
+                            Text("Processing...", fontWeight = FontWeight.Bold)
                         } else {
                             Icon(
                                 imageVector = toolIconFor(spec.id),
@@ -412,7 +364,7 @@ fun ToolDetailScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
                     ) {
                         Column(
@@ -424,18 +376,22 @@ fun ToolDetailScreen(
                             Icon(
                                 imageVector = toolIconFor(spec.id),
                                 contentDescription = null,
-                                tint = spec.accentColor.copy(alpha = 0.7f),
+                                tint = spec.accentColor.copy(alpha = 0.75f),
                                 modifier = Modifier.size(36.dp)
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "Ready to Check",
+                                text = "Ready to Go",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "Paste your link or tap \"Try Sample\" above, then press ${spec.actionLabel}.",
+                                text = if (spec.id == ApiToolId.NUMBER_INFO) {
+                                    "Enter a phone number above and tap ${spec.actionLabel}."
+                                } else {
+                                    "Paste your link above, tap ${spec.actionLabel}, and downloads open directly in Google Chrome."
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -448,7 +404,7 @@ fun ToolDetailScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.35f))
+                        border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.38f))
                     ) {
                         Row(
                             modifier = Modifier
@@ -465,7 +421,7 @@ fun ToolDetailScreen(
                             Spacer(Modifier.width(14.dp))
                             Column {
                                 Text(
-                                    text = "Processing Request...",
+                                    text = "Fetching Media...",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
@@ -515,7 +471,7 @@ fun ToolDetailScreen(
                             ) {
                                 Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Retry Request")
+                                Text("Retry")
                             }
                         }
                     }

@@ -1,37 +1,27 @@
 package com.example.ui.screens
 
-import android.graphics.BitmapFactory
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.SaveAlt
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -45,15 +35,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -66,7 +51,6 @@ import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
 import com.example.ui.theme.CrimsonError
 import com.example.ui.theme.EmeraldVip
-import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.util.MediaSaver
 
 @Composable
@@ -77,7 +61,6 @@ fun ToolResultView(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    var showRawPayload by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -85,7 +68,7 @@ fun ToolResultView(
             .testTag("tool_result_container"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Status & Latency Summary Card
+        // Status & Headline Summary Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp),
@@ -108,7 +91,7 @@ fun ToolResultView(
                         color = statusColor.copy(alpha = 0.18f)
                     ) {
                         Text(
-                            text = result.badgeStatus ?: "HTTP ${result.httpStatus}",
+                            text = result.badgeStatus ?: "READY",
                             style = MaterialTheme.typography.labelSmall,
                             color = statusColor,
                             fontWeight = FontWeight.Bold,
@@ -116,7 +99,7 @@ fun ToolResultView(
                         )
                     }
                     Text(
-                        text = "HTTP ${result.httpStatus} • ${result.latencyMs} ms",
+                        text = "${result.latencyMs} ms",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -131,7 +114,7 @@ fun ToolResultView(
                     )
                 }
 
-                // Hero Metric (e.g. Live Subscribers Count or Phone Carrier)
+                // Hero Metric (Live Subs or SIM Operator)
                 if (!result.heroMetricValue.isNullOrBlank()) {
                     Spacer(Modifier.height(12.dp))
                     Surface(
@@ -188,7 +171,7 @@ fun ToolResultView(
                                 .weight(1f)
                                 .testTag("number_telegram_btn"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                         ) {
                             Icon(Icons.Rounded.Send, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -228,47 +211,7 @@ fun ToolResultView(
             }
         }
 
-        // Direct Binary Image Result (AI Image Generator)
-        if (result.imageBytes != null) {
-            val bitmap = remember(result.imageBytes) {
-                BitmapFactory.decodeByteArray(result.imageBytes, 0, result.imageBytes.size)
-            }
-            if (bitmap != null) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Generated AI artwork",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .clip(RoundedCornerShape(14.dp))
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Button(
-                            onClick = { MediaSaver.saveImageBytesToGallery(context, result.imageBytes) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("save_ai_image_btn"),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = accentColor)
-                        ) {
-                            Icon(Icons.Rounded.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Save Artwork to Gallery")
-                        }
-                    }
-                }
-            }
-        }
-
-        // Extracted Description / Title Copy Card (Great for YT Title & Desc Extractor)
+        // Extracted Description / Copy Card
         if (!result.descriptionText.isNullOrBlank()) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -283,7 +226,7 @@ fun ToolResultView(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (result.toolId == ApiToolId.YT_TITLE_DESC) "Extracted Description" else "Summary",
+                            text = if (result.toolId == ApiToolId.YT_TITLE_DESC) "Extracted Description" else "Details",
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -328,10 +271,10 @@ fun ToolResultView(
             }
         }
 
-        // Extracted Image Previews (Banners, Thumbnails, AI URLs)
+        // Image Previews (Banners & Thumbnails — downloads open in Google Chrome)
         if (result.imageUrls.isNotEmpty()) {
             Text(
-                text = "Image Previews (${result.imageUrls.size})",
+                text = "Media Previews (${result.imageUrls.size})",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
@@ -352,6 +295,7 @@ fun ToolResultView(
                                 .height(190.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { MediaSaver.downloadViaChrome(context, imgUrl) }
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(
@@ -359,33 +303,20 @@ fun ToolResultView(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
-                                onClick = {
-                                    MediaSaver.enqueueDownload(
-                                        context = context,
-                                        url = imgUrl,
-                                        title = "${result.toolId.routeKey}_${idx + 1}",
-                                        isImage = true
-                                    )
-                                },
+                                onClick = { MediaSaver.downloadViaChrome(context, imgUrl) },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = accentColor)
                             ) {
-                                Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Download")
+                                Text("Download in Chrome")
                             }
                             OutlinedButton(
                                 onClick = { MediaSaver.copyToClipboard(context, "Image URL", imgUrl) },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
-                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy image link", modifier = Modifier.size(16.dp))
-                            }
-                            OutlinedButton(
-                                onClick = { MediaSaver.openExternalUrl(context, imgUrl) },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Icon(Icons.Rounded.OpenInNew, contentDescription = "Open image", modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy link", modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -393,7 +324,7 @@ fun ToolResultView(
             }
         }
 
-        // Downloadable Media Links (Video / Audio / Direct Files)
+        // Downloadable Video / Audio Links (All open directly in Google Chrome!)
         val nonDuplicateLinks = result.mediaLinks.filter { link ->
             link.type != MediaType.IMAGE || !result.imageUrls.contains(link.url)
         }
@@ -403,19 +334,12 @@ fun ToolResultView(
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onBackground
             )
-            nonDuplicateLinks.forEachIndexed { idx, media ->
+            nonDuplicateLinks.forEach { media ->
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .clickable {
-                            MediaSaver.enqueueDownload(
-                                context = context,
-                                url = media.url,
-                                title = "${result.toolId.routeKey}_${idx + 1}",
-                                isImage = media.type == MediaType.IMAGE
-                            )
-                        },
+                        .clickable { MediaSaver.downloadViaChrome(context, media.url) },
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surface,
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
@@ -434,12 +358,12 @@ fun ToolResultView(
                         }
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(42.dp)
                                 .clip(RoundedCornerShape(11.dp))
                                 .background(accentColor.copy(alpha = 0.16f)),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(icon, contentDescription = media.label, tint = accentColor, modifier = Modifier.size(20.dp))
+                            Icon(icon, contentDescription = media.label, tint = accentColor, modifier = Modifier.size(21.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -468,7 +392,7 @@ fun ToolResultView(
                                 }
                             }
                             Text(
-                                text = media.url,
+                                text = "Tap to open & download in Google Chrome",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -486,18 +410,11 @@ fun ToolResultView(
                             )
                         }
                         IconButton(
-                            onClick = {
-                                MediaSaver.enqueueDownload(
-                                    context = context,
-                                    url = media.url,
-                                    title = "${result.toolId.routeKey}_${idx + 1}",
-                                    isImage = media.type == MediaType.IMAGE
-                                )
-                            }
+                            onClick = { MediaSaver.downloadViaChrome(context, media.url) }
                         ) {
                             Icon(
-                                Icons.Rounded.Download,
-                                contentDescription = "Download media",
+                                Icons.Rounded.OpenInBrowser,
+                                contentDescription = "Download in Chrome",
                                 tint = accentColor,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -517,7 +434,7 @@ fun ToolResultView(
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(
-                        text = "Extracted Details",
+                        text = if (result.toolId == ApiToolId.NUMBER_INFO) "Caller Information" else "Extracted Details",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -547,86 +464,6 @@ fun ToolResultView(
                         }
                         if (idx < result.infoFields.lastIndex) {
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Collapsible Raw API Response Inspector (hidden for Number Info so API credits never show)
-        if (result.showRawInspector && result.rawResponse.isNotBlank()) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showRawPayload = !showRawPayload }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("raw_inspector_toggle"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Rounded.Code,
-                                contentDescription = "Raw API payload",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = "Raw API Response Inspector",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Icon(
-                            imageVector = if (showRawPayload) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = "Expand raw response",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    AnimatedVisibility(visible = showRawPayload) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                OutlinedButton(
-                                    onClick = { MediaSaver.copyToClipboard(context, "Raw response", result.rawResponse) },
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Copy Raw")
-                                }
-                            }
-                            Spacer(Modifier.height(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .horizontalScroll(rememberScrollState())
-                                    .padding(12.dp)
-                            ) {
-                                Text(
-                                    text = result.rawResponse.ifBlank { "(Empty response body)" },
-                                    fontFamily = JetBrainsMonoFamily,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
                         }
                     }
                 }
