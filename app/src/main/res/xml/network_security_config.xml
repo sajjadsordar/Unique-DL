@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Keep cleartext disabled globally for security -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Allow RFC 5280 AIA caIssuers intermediate certificate fetches from standard public CAs -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">lencr.org</domain>
+        <domain includeSubdomains="true">sectigo.com</domain>
+        <domain includeSubdomains="true">comodoca.com</domain>
+        <domain includeSubdomains="true">usertrust.com</domain>
+        <domain includeSubdomains="true">pki.goog</domain>
+        <domain includeSubdomains="true">digicert.com</domain>
+        <domain includeSubdomains="true">globalsign.com</domain>
+        <domain includeSubdomains="true">godaddy.com</domain>
+        <domain includeSubdomains="true">starfieldtech.com</domain>
+        <domain includeSubdomains="true">amazontrust.com</domain>
+        <domain includeSubdomains="true">identrust.com</domain>
+        <domain includeSubdomains="true">ssl.com</domain>
+        <domain includeSubdomains="true">buypass.com</domain>
+    </domain-config>
+</network-security-config>

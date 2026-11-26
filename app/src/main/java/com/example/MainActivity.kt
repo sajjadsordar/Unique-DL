@@ -258,7 +258,15 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                                     onInputChange = { viewModel.updateToolInput(toolId, it) },
                                     onExtraParamChange = { viewModel.updateToolExtraParam(toolId, it) },
                                     onExecute = { viewModel.executeTool(toolId) },
-                                    onClearResult = { viewModel.clearToolResult(toolId) }
+                                    onClearResult = { viewModel.clearToolResult(toolId) },
+                                    onSwitchTool = { targetTool, link ->
+                                        viewModel.updateToolInput(targetTool, link)
+                                        viewModel.executeTool(targetTool, link)
+                                        navController.navigate("tool/${targetTool.routeKey}") {
+                                            popUpTo("tool/${toolId.routeKey}") { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    }
                                 )
                             }
                         }

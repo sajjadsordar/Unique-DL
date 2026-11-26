@@ -20,13 +20,18 @@ import java.util.concurrent.TimeUnit
 
 class MasterApiRepository {
 
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val defaultClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
+
+    // Dedicated client with RFC 5280 AIA intermediate chain resolution for lmnx9.shop only
+    private val lmnxClient: OkHttpClient by lazy {
+        LmnxSslHelper.createClientForLmnx(defaultClient)
+    }
 
     companion object {
         private const val BROWSER_USER_AGENT =
@@ -52,7 +57,12 @@ class MasterApiRepository {
         val startTime = System.currentTimeMillis()
         try {
             val request = buildRequest(toolId, trimmedInput, extraParam?.trim())
-            client.newCall(request).execute().use { response ->
+            val activeClient = if (request.url.host.equals("lmnx9.shop", ignoreCase = true)) {
+                lmnxClient
+            } else {
+                defaultClient
+            }
+            activeClient.newCall(request).execute().use { response ->
                 val latencyMs = System.currentTimeMillis() - startTime
                 val contentType = response.header("Content-Type").orEmpty().lowercase()
                 val finalUrl = response.request.url.toString()

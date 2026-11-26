@@ -38,6 +38,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
+import com.example.data.network.ResponseParser
 import com.example.util.MediaSaver
 import kotlinx.coroutines.delay
 
@@ -72,6 +74,7 @@ fun ToolDetailScreen(
     onExtraParamChange: (String) -> Unit,
     onExecute: () -> Unit,
     onClearResult: () -> Unit,
+    onSwitchTool: (ApiToolId, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -250,6 +253,50 @@ fun ToolDetailScreen(
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
                             )
+
+                            val videoDownloadTools = remember {
+                                setOf(
+                                    ApiToolId.YT_VIDEO_DL, ApiToolId.TIKTOK_DL, ApiToolId.FACEBOOK_DL,
+                                    ApiToolId.INSTAGRAM_DL, ApiToolId.PINTEREST_DL, ApiToolId.X_TWITTER_DL
+                                )
+                            }
+                            val mismatchedTool = remember(toolId, inputText) {
+                                if (toolId !in videoDownloadTools || inputText.isBlank()) {
+                                    null
+                                } else {
+                                    val detected = ResponseParser.detectToolFromUrl(inputText)
+                                    if (detected != null && detected != toolId && detected in videoDownloadTools) {
+                                        detected
+                                    } else {
+                                        null
+                                    }
+                                }
+                            }
+
+                            if (mismatchedTool != null) {
+                                val targetSpec = ApiToolCatalog.getSpec(mismatchedTool)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Detected ${targetSpec.shortTitle} link",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = {
+                                            keyboard?.hide()
+                                            onSwitchTool(mismatchedTool, inputText.trim())
+                                        },
+                                        modifier = Modifier.testTag("switch_detected_tool_button")
+                                    ) {
+                                        Text("Switch & Fetch")
+                                    }
+                                }
+                            }
 
                             if (spec.extraParamLabel != null) {
                                 OutlinedTextField(
