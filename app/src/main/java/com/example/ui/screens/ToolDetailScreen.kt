@@ -1,12 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +30,8 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,8 +52,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -73,11 +66,9 @@ import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
 import com.example.data.network.ResponseParser
+import com.example.ui.components.BrandIconBadge
 import com.example.ui.components.SaasCard
-import com.example.ui.components.bounceClick
-import com.example.ui.components.toolIconFor
 import com.example.ui.theme.UdlRed
-import com.example.ui.theme.UdlRedDark
 import com.example.util.MediaSaver
 import kotlinx.coroutines.delay
 
@@ -138,7 +129,7 @@ fun ToolDetailScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Clean SaaS Detail Header Bar
+        // Crisp Branded Tool Header Bar
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.background
@@ -160,20 +151,13 @@ fun ToolDetailScreen(
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(spec.accentColor.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = toolIconFor(toolId),
-                            contentDescription = null,
-                            tint = spec.accentColor,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    BrandIconBadge(
+                        toolId = toolId,
+                        accentColor = spec.accentColor,
+                        sizeDp = 36,
+                        iconSizeDp = 19,
+                        cornerDp = 10
+                    )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = spec.title,
@@ -221,20 +205,12 @@ fun ToolDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "input_deck") {
-                    SaasCard(animateSize = true) {
-                        // Platform-themed signature top accent bar
+                    SaasCard {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(3.dp)
-                                .background(
-                                    Brush.horizontalGradient(
-                                        colors = listOf(
-                                            spec.accentColor,
-                                            spec.accentColor.copy(alpha = 0.55f)
-                                        )
-                                    )
-                                )
+                                .background(spec.accentColor)
                         )
 
                         Column(
@@ -316,7 +292,7 @@ fun ToolDetailScreen(
                                 )
                             )
 
-                            // Clean Video / Audio mode selector for YouTube Downloader
+                            // Crisp Video / Audio selector for YouTube Downloader
                             if (toolId == ApiToolId.YT_VIDEO_DL) {
                                 val currentMode = if (extraParamText.equals("audio", ignoreCase = true)) "audio" else "video"
                                 Row(
@@ -342,15 +318,16 @@ fun ToolDetailScreen(
                                 }
                             }
 
-                            AnimatedVisibility(
-                                visible = mismatchedTool != null,
-                                enter = fadeIn() + expandVertically(),
-                                exit = fadeOut() + shrinkVertically()
-                            ) {
-                                if (mismatchedTool != null) {
-                                    val targetSpec = ApiToolCatalog.getSpec(mismatchedTool)
+                            if (mismatchedTool != null) {
+                                val targetSpec = ApiToolCatalog.getSpec(mismatchedTool)
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh
+                                ) {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth(),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -411,55 +388,47 @@ fun ToolDetailScreen(
                                 }
                             }
 
-                            Box(
+                            Button(
+                                onClick = {
+                                    keyboard?.hide()
+                                    onExecute()
+                                },
+                                enabled = !isLoading,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
-                                    .bounceClick(enabled = !isLoading, scaleDown = 0.97f) {
-                                        keyboard?.hide()
-                                        onExecute()
-                                    }
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(
-                                        Brush.horizontalGradient(
-                                            colors = listOf(UdlRed, UdlRedDark)
-                                        )
-                                    )
                                     .testTag("tool_execute_button"),
-                                contentAlignment = Alignment.Center
+                                shape = RoundedCornerShape(14.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = UdlRed,
+                                    contentColor = Color.White
+                                ),
+                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    if (isLoading) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier.size(18.dp),
-                                            strokeWidth = 2.dp,
-                                            color = Color.White
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = "Fetching...",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = if (isDownloadTool) Icons.Rounded.Download else Icons.Rounded.Search,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(19.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(8.dp))
-                                        Text(
-                                            text = spec.actionLabel,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White
-                                        )
-                                    }
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = Color.White
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = "Fetching...",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isDownloadTool) Icons.Rounded.Download else Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = spec.actionLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                             }
                         }
@@ -468,18 +437,12 @@ fun ToolDetailScreen(
 
                 if (executionState !is ToolExecutionState.Idle) {
                     item(key = "result_section") {
-                        AnimatedContent(
-                            targetState = executionState,
-                            transitionSpec = { fadeIn() togetherWith fadeOut() },
-                            label = "tool_result_transition"
-                        ) { targetState ->
-                            ToolResultView(
-                                toolId = toolId,
-                                state = targetState,
-                                accentColor = spec.accentColor,
-                                onRetry = onExecute
-                            )
-                        }
+                        ToolResultView(
+                            toolId = toolId,
+                            state = executionState,
+                            accentColor = spec.accentColor,
+                            onRetry = onExecute
+                        )
                     }
                 }
             }
@@ -513,9 +476,9 @@ private fun ModeSegmentPill(
     }
 
     Surface(
+        onClick = onClick,
         modifier = modifier
             .height(42.dp)
-            .bounceClick(scaleDown = 0.95f, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = bgColor,

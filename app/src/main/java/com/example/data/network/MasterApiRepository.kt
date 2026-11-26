@@ -28,9 +28,9 @@ class MasterApiRepository {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(55, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -62,12 +62,16 @@ class MasterApiRepository {
 
         val startTime = System.currentTimeMillis()
         try {
+            // Specialized resilient execution for YouTube Video Downloader
+            if (toolId == ApiToolId.YT_VIDEO_DL) {
+                return@withContext executeYouTubeDownload(trimmedInput, extraParam?.trim(), startTime)
+            }
+
             val initialRequest = buildRequest(toolId, trimmedInput, extraParam?.trim())
             val firstOutcome = executeSingleRequest(toolId, initialRequest, trimmedInput, startTime)
 
-            // For getfvido.com (WordPress aio-dl): if the static token expired or returned empty,
-            // refresh the page CSRF token + session cookie once and retry seamlessly.
-            if (toolId == ApiToolId.FACEBOOK_DL && shouldRetryFacebookToken(firstOutcome)) {
+            // For getfvido.com (WordPress aio-dl): auto-refresh page CSRF token + session cookie if needed
+            if (toolId == ApiToolId.FACEBOOK_DL && hasNoDownloadableMedia(firstOutcome)) {
                 val freshToken = fetchFreshGetfvidoToken()
                 if (!freshToken.isNullOrBlank()) {
                     val retryRequest = buildFacebookRequest(trimmedInput, freshToken)
@@ -83,10 +87,108 @@ class MasterApiRepository {
         }
     }
 
-    private fun shouldRetryFacebookToken(outcome: Result<ToolResponseResult>): Boolean {
+    private fun executeYouTubeDownload(
+        ytUrl: String,
+        extraMode: String?,
+        startTime: Long
+    ): Result<ToolResponseResult> {
+        val mode = if (extraMode.equals("audio", ignoreCase = true)) "audio" else "video"
+
+        // 1. Primary call: exact multipart POST to youtubedownloader.com.in/api.php?action=resolve
+        val primaryReq = buildYouTubeResolveRequest(ytUrl, mode)
+        val firstAttempt = executeSingleRequest(ApiToolId.YT_VIDEO_DL, primaryReq, ytUrl, startTime, modeHint = mode)
+        if (!hasNoDownloadableMedia(firstAttempt)) {
+            return firstAttempt
+        }
+
+        // 2. Warm up PHP session cookie on homepage and retry (handles PHPSESSID/cookie-gated resolves)
+        warmUpSession("https://www.youtubedownloader.com.in/")
+        val videoId = ResponseParser.extractYouTubeVideoId(ytUrl)
+        val canonicalWatchUrl = if (videoId.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) {
+            "https://www.youtube.com/watch?v=$videoId"
+        } else {
+            ytUrl
+        }
+
+        val retryUrl = if (!canonicalWatchUrl.equals(ytUrl, ignoreCase = true)) canonicalWatchUrl else ytUrl
+        val secondReq = buildYouTubeResolveRequest(retryUrl, mode)
+        val secondAttempt = executeSingleRequest(ApiToolId.YT_VIDEO_DL, secondReq, retryUrl, startTime, modeHint = mode)
+        if (!hasNoDownloadableMedia(secondAttempt)) {
+            return secondAttempt
+        }
+
+        // 3. Seamless fallback to snapyt.app if primary YouTube resolve endpoint returned 0 download links
+        val snapReq = buildSnapYtFallbackRequest(ytUrl)
+        val fallbackAttempt = runCatching {
+            executeSingleRequest(ApiToolId.YT_VIDEO_DL, snapReq, ytUrl, startTime, modeHint = mode)
+        }.getOrNull()
+        if (fallbackAttempt != null && !hasNoDownloadableMedia(fallbackAttempt)) {
+            return fallbackAttempt
+        }
+
+        // 4. Secondary fallback via getfvido.com aio-dl (supports YouTube & already proven reliable)
+        val aioAttempt = runCatching {
+            val freshToken = fetchFreshGetfvidoToken() ?: DEFAULT_GETFVIDO_TOKEN
+            val aioReq = buildFacebookRequest(canonicalWatchUrl, freshToken)
+            executeSingleRequest(ApiToolId.YT_VIDEO_DL, aioReq, canonicalWatchUrl, startTime, modeHint = mode)
+        }.getOrNull()
+        if (aioAttempt != null && !hasNoDownloadableMedia(aioAttempt)) {
+            return aioAttempt
+        }
+
+        return if (secondAttempt.isSuccess) secondAttempt else firstAttempt
+    }
+
+    private fun warmUpSession(url: String) {
+        runCatching {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", BROWSER_USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .get()
+                .build()
+            client.newCall(req).execute().use { it.body?.close() }
+        }
+    }
+
+    private fun buildYouTubeResolveRequest(inputUrl: String, mode: String): Request {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("url", inputUrl)
+            .addFormDataPart("mode", mode)
+            .build()
+        return Request.Builder()
+            .url("https://www.youtubedownloader.com.in/api.php?action=resolve")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://www.youtubedownloader.com.in")
+            .header("Referer", "https://www.youtubedownloader.com.in/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(multipart)
+            .build()
+    }
+
+    private fun buildSnapYtFallbackRequest(inputUrl: String): Request {
+        val formBody = FormBody.Builder()
+            .add("action", "process_video_url")
+            .add("video_url", inputUrl)
+            .add("security", "6a6b32605f")
+            .build()
+        return Request.Builder()
+            .url("https://www.snapyt.app/wp-admin/admin-ajax.php")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://www.snapyt.app")
+            .header("Referer", "https://www.snapyt.app/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(formBody)
+            .build()
+    }
+
+    private fun hasNoDownloadableMedia(outcome: Result<ToolResponseResult>): Boolean {
         if (outcome.isFailure) return true
         val res = outcome.getOrNull() ?: return true
-        return res.mediaLinks.isEmpty() && res.imageUrls.isEmpty()
+        return res.mediaLinks.none { it.type != MediaType.IMAGE }
     }
 
     private fun fetchFreshGetfvidoToken(): String? {
@@ -114,7 +216,8 @@ class MasterApiRepository {
         toolId: ApiToolId,
         request: Request,
         trimmedInput: String,
-        startTime: Long
+        startTime: Long,
+        modeHint: String = "video"
     ): Result<ToolResponseResult> {
         client.newCall(request).execute().use { response ->
             val latencyMs = System.currentTimeMillis() - startTime
@@ -174,7 +277,8 @@ class MasterApiRepository {
                 latencyMs = latencyMs,
                 rawBody = bodyText,
                 originalInput = trimmedInput,
-                baseUrl = finalUrl
+                baseUrl = finalUrl,
+                modeHint = modeHint
             )
 
             if (parsed.mediaLinks.isEmpty() &&
@@ -213,23 +317,12 @@ class MasterApiRepository {
             .header("Accept", "application/json, text/plain, text/html, */*")
 
         return when (toolId) {
-            // 1. YouTube Video Download API (youtubedownloader.com.in — multipart form-data)
             ApiToolId.YT_VIDEO_DL -> {
                 val mode = if (extraParam.equals("audio", ignoreCase = true)) "audio" else "video"
-                val multipart = MultipartBody.Builder()
-                    .setType(MultipartBody.FORM)
-                    .addFormDataPart("url", input)
-                    .addFormDataPart("mode", mode)
-                    .build()
-                baseHeaders
-                    .url("https://www.youtubedownloader.com.in/api.php?action=resolve")
-                    .header("Origin", "https://www.youtubedownloader.com.in")
-                    .header("Referer", "https://www.youtubedownloader.com.in/")
-                    .post(multipart)
-                    .build()
+                buildYouTubeResolveRequest(input, mode)
             }
 
-            // 2. TikTok Video Download API (tiksnap.es — JSON)
+            // TikTok Video Download API (tiksnap.es — JSON)
             ApiToolId.TIKTOK_DL -> {
                 val payload = JSONObject().put("url", input).toString()
                 baseHeaders
@@ -240,10 +333,10 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 3. Facebook Video Download API (getfvido.com — Form url + token)
+            // Facebook Video Download API (getfvido.com — Form url + token)
             ApiToolId.FACEBOOK_DL -> buildFacebookRequest(input, DEFAULT_GETFVIDO_TOKEN)
 
-            // 4. Instagram Video Download API
+            // Instagram Video Download API
             ApiToolId.INSTAGRAM_DL -> {
                 val payload = JSONObject().put("url", input).toString()
                 baseHeaders
@@ -254,7 +347,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 5. YT Banner Download API
+            // YT Banner Download API
             ApiToolId.YT_BANNER -> {
                 val formBody = FormBody.Builder()
                     .add("action", "yt_banner_download")
@@ -269,7 +362,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 6. YT Video Thumbnail Download API
+            // YT Video Thumbnail Download API
             ApiToolId.YT_THUMBNAIL -> {
                 val formBody = FormBody.Builder()
                     .add("action", "yt_img_download")
@@ -284,7 +377,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 7. YT Subscribe Live Count API
+            // YT Subscribe Live Count API
             ApiToolId.YT_LIVE_SUBS -> {
                 val nonce = extraParam.takeUnless { it.isNullOrBlank() } ?: "50bdc1c3f9"
                 val formBody = FormBody.Builder()
@@ -301,7 +394,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 8. YouTube Monetization Checker API (multipart/form-data)
+            // YouTube Monetization Checker API (multipart/form-data)
             ApiToolId.YT_MONETIZATION -> {
                 val multipart = MultipartBody.Builder()
                     .setType(MultipartBody.FORM)
@@ -317,7 +410,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 9. YT Title & Description Copy API (JSON array ["<videoId>"])
+            // YT Title & Description Copy API (JSON array ["<videoId>"])
             ApiToolId.YT_TITLE_DESC -> {
                 val videoId = ResponseParser.extractYouTubeVideoId(input)
                 val payload = JSONArray().put(videoId).toString()
@@ -330,7 +423,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 10. Pinterest Video Downloader API
+            // Pinterest Video Downloader API
             ApiToolId.PINTEREST_DL -> {
                 val formBody = FormBody.Builder()
                     .add("url", input)
@@ -343,7 +436,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 11. X (Twitter) Video Downloader API
+            // X (Twitter) Video Downloader API
             ApiToolId.X_TWITTER_DL -> {
                 val formBody = FormBody.Builder()
                     .add("page", input)
@@ -359,7 +452,7 @@ class MasterApiRepository {
                     .build()
             }
 
-            // 12. Number Info API
+            // Number Info API
             ApiToolId.NUMBER_INFO -> {
                 val cleanNumber = input.replace(Regex("[\\s\\-()]"), "")
                 val httpUrl = "https://truecaller.lmnx9.workers.dev/".toHttpUrl()

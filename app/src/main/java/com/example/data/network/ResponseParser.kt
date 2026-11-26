@@ -110,9 +110,10 @@ object ResponseParser {
         latencyMs: Long,
         rawBody: String,
         originalInput: String = "",
-        baseUrl: String = ""
+        baseUrl: String = "",
+        modeHint: String = "video"
     ): ToolResponseResult {
-        val cleanRaw = rawBody.trim()
+        val cleanRaw = rawBody.trim().removePrefix("\uFEFF")
 
         if (toolId == ApiToolId.NUMBER_INFO) {
             return parseNumberInfoResponse(httpStatus, latencyMs, cleanRaw, originalInput)
@@ -177,6 +178,17 @@ object ResponseParser {
                     classifyUrl(url, inferLabelFromUrl(url), imageUrls, mediaLinks, toolId)
                 }
             }
+        }
+
+        // Handle two-step YouTube resolve APIs that return format_id/itag entries without inline direct URLs
+        if (toolId == ApiToolId.YT_VIDEO_DL && mediaLinks.values.none { it.type != MediaType.IMAGE }) {
+            buildTwoStepYouTubeDownloadLinks(
+                jsonCandidates = jsonCandidates,
+                baseUrl = baseUrl,
+                originalInput = originalInput,
+                modeHint = modeHint,
+                mediaLinks = mediaLinks
+            )
         }
 
         // Remove the user's own pasted source URL if the API echoed it back in JSON (e.g. "original_url": "...")
@@ -415,21 +427,90 @@ object ResponseParser {
 
     private fun extractJsonCandidates(raw: String): List<Any> {
         val list = mutableListOf<Any>()
-        if (raw.startsWith("{")) {
-            runCatching { JSONObject(raw) }.getOrNull()?.let { list.add(it); return list }
+        val cleaned = raw.trim().removePrefix("\uFEFF")
+        if (cleaned.startsWith("{")) {
+            runCatching { JSONObject(cleaned) }.getOrNull()?.let { list.add(it); return list }
         }
-        if (raw.startsWith("[")) {
-            runCatching { JSONArray(raw) }.getOrNull()?.let { list.add(it); return list }
+        if (cleaned.startsWith("[")) {
+            runCatching { JSONArray(cleaned) }.getOrNull()?.let { list.add(it); return list }
         }
-        raw.lines().forEach { line ->
+        // Handle PHP notices/warnings printed before a JSON payload
+        val firstObj = cleaned.indexOf('{')
+        val lastObj = cleaned.lastIndexOf('}')
+        if (firstObj >= 0 && lastObj > firstObj) {
+            runCatching { JSONObject(cleaned.substring(firstObj, lastObj + 1)) }
+                .getOrNull()?.let { list.add(it); return list }
+        }
+        cleaned.lines().forEach { line ->
             val trimmed = line.trim()
             val braceIdx = trimmed.indexOf('{')
-            if (braceIdx in 0..8) {
+            if (braceIdx in 0..12) {
                 val sub = trimmed.substring(braceIdx)
                 runCatching { JSONObject(sub) }.getOrNull()?.let { list.add(it) }
             }
         }
         return list
+    }
+
+    private fun buildTwoStepYouTubeDownloadLinks(
+        jsonCandidates: List<Any>,
+        baseUrl: String,
+        originalInput: String,
+        modeHint: String,
+        mediaLinks: MutableMap<String, MediaLink>
+    ) {
+        if (!baseUrl.contains("youtubedownloader.com.in", ignoreCase = true)) return
+        val encodedUrl = runCatching { java.net.URLEncoder.encode(originalInput, "UTF-8") }.getOrDefault(originalInput)
+        val rootObj = jsonCandidates.filterIsInstance<JSONObject>().firstOrNull() ?: return
+        val dataObj = rootObj.optJSONObject("data") ?: rootObj
+
+        val token = dataObj.optString("token", "")
+            .ifBlank { rootObj.optString("token", "") }
+            .ifBlank { dataObj.optString("key", "") }
+            .ifBlank { dataObj.optString("job_id", "") }
+
+        val formatArrays = listOf("formats", "qualities", "streams", "videos", "audios", "options", "items")
+            .mapNotNull { key -> dataObj.optJSONArray(key) ?: rootObj.optJSONArray(key) }
+
+        for (arr in formatArrays) {
+            for (i in 0 until minOf(arr.length(), 12)) {
+                val item = arr.optJSONObject(i) ?: continue
+                val fmtId = item.optString("format_id", "")
+                    .ifBlank { item.optString("itag", "") }
+                    .ifBlank { item.optString("id", "") }
+                    .ifBlank { item.optString("format", "") }
+                if (fmtId.isBlank()) continue
+
+                val quality = item.optString("qualityLabel", "")
+                    .ifBlank { item.optString("quality", "") }
+                    .ifBlank { item.optString("resolution", "") }
+                    .ifBlank { item.optString("label", "") }
+                    .ifBlank { fmtId }
+                val ext = item.optString("ext", "").ifBlank { if (modeHint == "audio") "mp3" else "mp4" }
+                val isAudio = modeHint == "audio" || ext.equals("mp3", true) || ext.equals("m4a", true) ||
+                    item.optString("type", "").contains("audio", true)
+
+                val dlUrl = buildString {
+                    append("https://www.youtubedownloader.com.in/api.php?action=download")
+                    append("&url=").append(encodedUrl)
+                    append("&mode=").append(if (isAudio) "audio" else "video")
+                    append("&format_id=").append(java.net.URLEncoder.encode(fmtId, "UTF-8"))
+                    if (token.isNotBlank()) {
+                        append("&token=").append(java.net.URLEncoder.encode(token, "UTF-8"))
+                    }
+                }
+                val label = if (isAudio) "Audio ($quality)" else "Video ($quality)"
+                mediaLinks.putIfAbsent(
+                    dlUrl,
+                    MediaLink(
+                        label = label,
+                        url = dlUrl,
+                        quality = ext.uppercase(Locale.US),
+                        type = if (isAudio) MediaType.AUDIO else MediaType.VIDEO
+                    )
+                )
+            }
+        }
     }
 
     private fun walkJsonObject(
@@ -443,9 +524,11 @@ object ResponseParser {
     ) {
         // First check if this object itself is a single media format descriptor (e.g. {url, quality, ext, size})
         val directUrlKeys = listOf(
-            "url", "download_url", "downloadUrl", "dlink", "dl", "download", "link", "href", "src",
-            "video_url", "videoUrl", "media_url", "stream_url", "file", "play_url",
-            "hdplay", "play", "wmplay", "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "audio_url"
+            "url", "download_url", "downloadUrl", "direct_url", "directUrl", "proxy_url", "proxyUrl",
+            "dlink", "dl", "dl_url", "dlUrl", "download", "download_link", "downloadLink",
+            "link", "href", "src", "video_url", "videoUrl", "media_url", "stream_url", "stream",
+            "file_url", "fileUrl", "file", "path", "play_url", "hdplay", "play", "wmplay",
+            "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "audio_url", "video", "audio"
         )
         val directUrlRaw = directUrlKeys.firstNotNullOfOrNull { k ->
             val v = obj.opt(k)
@@ -701,10 +784,16 @@ object ResponseParser {
         val isUrlField = lowerKey.contains("url") || lowerKey.contains("link") ||
             lowerKey.contains("download") || lowerKey == "dl" || lowerKey == "dlink" ||
             lowerKey == "href" || lowerKey == "src" || lowerKey == "play" ||
-            lowerKey == "hdplay" || lowerKey == "wmplay" || lowerKey == "file"
-        if (!isUrlField) return false
-        return t.startsWith("/") || t.startsWith("./") ||
-            t.startsWith("api.php", true) || t.startsWith("download", true)
+            lowerKey == "hdplay" || lowerKey == "wmplay" || lowerKey == "file" ||
+            lowerKey == "stream" || lowerKey == "path" || lowerKey == "video" || lowerKey == "audio"
+        if (!isUrlField || t.contains(' ') || t.length < 2) return false
+        val lowerVal = t.lowercase(Locale.US)
+        return t.startsWith("/") || t.startsWith("./") || t.startsWith("?") ||
+            lowerVal.contains(".php") || lowerVal.contains(".mp4") ||
+            lowerVal.contains(".mp3") || lowerVal.contains(".m4a") || lowerVal.contains(".webm") ||
+            lowerVal.startsWith("download") || lowerVal.startsWith("stream") ||
+            lowerVal.startsWith("media") || lowerVal.startsWith("files/") ||
+            lowerVal.startsWith("proxy") || lowerVal.startsWith("get")
     }
 
     private fun isOriginalInputUrl(candidate: String, originalInput: String): Boolean {
@@ -790,8 +879,7 @@ object ResponseParser {
         return when {
             cleaned.startsWith("//") -> "https:$cleaned"
             cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true) -> cleaned
-            baseUrl.isNotBlank() && (cleaned.startsWith("/") || cleaned.startsWith("./") ||
-                cleaned.startsWith("api.php", true) || cleaned.startsWith("download", true)) -> {
+            baseUrl.isNotBlank() && cleaned.isNotBlank() && !cleaned.contains(' ') -> {
                 runCatching { URI(baseUrl).resolve(cleaned).toString() }.getOrDefault(cleaned)
             }
             else -> cleaned

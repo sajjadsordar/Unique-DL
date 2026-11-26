@@ -1,11 +1,11 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -30,6 +30,8 @@ import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SimCard
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,7 +48,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -65,12 +66,10 @@ import com.example.data.model.ToolExecutionState
 import com.example.data.model.ToolResponseResult
 import com.example.ui.components.SaasCard
 import com.example.ui.components.ShimmerBox
-import com.example.ui.components.bounceClick
 import com.example.ui.theme.AccentNumberInfo
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.UdlRed
-import com.example.ui.theme.UdlRedDark
 import com.example.util.MediaSaver
 
 @Composable
@@ -390,30 +389,30 @@ private fun DownloadOptionRow(
             )
         }
         Spacer(modifier = Modifier.width(4.dp))
-        Box(
+        Button(
+            onClick = onDownload,
+            shape = RoundedCornerShape(10.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = UdlRed,
+                contentColor = Color.White
+            ),
+            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp),
             modifier = Modifier
-                .bounceClick(scaleDown = 0.93f, onClick = onDownload)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Brush.horizontalGradient(listOf(UdlRed, UdlRedDark)))
-                .padding(horizontal = 14.dp, vertical = 9.dp)
-                .testTag("download_media_chrome_button"),
-            contentAlignment = Alignment.Center
+                .height(38.dp)
+                .testTag("download_media_chrome_button")
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Download,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(5.dp))
-                Text(
-                    text = "Save",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Download,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(5.dp))
+            Text(
+                text = "Save",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
@@ -460,33 +459,30 @@ private fun ImageDownloadResultCard(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
+                        Button(
+                            onClick = { MediaSaver.downloadViaChrome(context, url) },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(44.dp)
-                                .bounceClick(scaleDown = 0.96f) {
-                                    MediaSaver.downloadViaChrome(context, url)
-                                }
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(Brush.horizontalGradient(listOf(UdlRed, UdlRedDark)))
                                 .testTag("download_image_chrome_$idx"),
-                            contentAlignment = Alignment.Center
+                            shape = RoundedCornerShape(11.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = UdlRed,
+                                contentColor = Color.White
+                            ),
+                            elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "Download in Chrome",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
-                                )
-                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Download in Chrome",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                         IconButton(
                             onClick = { MediaSaver.copyToClipboard(context, "Image URL", url) }
@@ -848,7 +844,8 @@ private fun ContactQuickAction(
 ) {
     Column(
         modifier = Modifier
-            .bounceClick(scaleDown = 0.90f, onClick = onClick)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -920,7 +917,7 @@ private fun InfoKeyValueCard(
 private fun RawResponseAccordion(rawText: String) {
     var expanded by remember { mutableStateOf(false) }
 
-    SaasCard(cornerRadius = 14.dp, animateSize = true) {
+    SaasCard(cornerRadius = 14.dp) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -940,7 +937,7 @@ private fun RawResponseAccordion(rawText: String) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        AnimatedVisibility(visible = expanded) {
+        if (expanded) {
             Text(
                 text = rawText,
                 style = MaterialTheme.typography.labelSmall,

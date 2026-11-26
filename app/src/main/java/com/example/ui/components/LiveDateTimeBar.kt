@@ -1,10 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -37,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -54,8 +48,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Zero-jank SaaS Top App Bar: the ticking Bangladesh clock is strictly isolated inside
- * [LiveBangladeshClockText] so the logo Image and bar buttons NEVER recompose every second.
+ * Zero-lag top app bar: uses optimized xxxhdpi brand icon, zero continuous animations,
+ * and isolates the 1Hz Bangladesh clock text into [LiveBangladeshClockText].
  */
 @Composable
 fun LiveDateTimeBar(
@@ -83,7 +77,7 @@ fun LiveDateTimeBar(
                     modifier = Modifier.weight(1f)
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.unique_dl_logo),
+                        painter = painterResource(id = R.drawable.ic_udl_brand),
                         contentDescription = "Unique DL Logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -124,7 +118,7 @@ fun LiveDateTimeBar(
             }
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
             )
         }
     }
@@ -138,13 +132,13 @@ private fun TopActionChip(
     onClick: () -> Unit
 ) {
     Surface(
+        onClick = onClick,
         modifier = Modifier
             .size(40.dp)
-            .bounceClick(scaleDown = 0.90f, onClick = onClick)
             .testTag(testTag),
         shape = RoundedCornerShape(12.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -158,7 +152,7 @@ private fun TopActionChip(
 }
 
 /**
- * Isolated leaf composable so only this tiny row updates every second (zero frame drops).
+ * Isolated leaf composable updating strictly once per second with zero infinite transitions.
  */
 @Composable
 private fun LiveBangladeshClockText() {
@@ -168,7 +162,7 @@ private fun LiveBangladeshClockText() {
         while (true) {
             nowMillis = System.currentTimeMillis()
             val delayMs = 1_000L - (nowMillis % 1_000L)
-            delay(delayMs.coerceIn(200L, 1_000L))
+            delay(delayMs.coerceIn(250L, 1_000L))
         }
     }
 
@@ -185,17 +179,6 @@ private fun LiveBangladeshClockText() {
     val dateText = remember(minuteBucket) { dateFormatter.format(Date(nowMillis)) }
     val timeText = remember(secondBucket) { timeFormatter.format(Date(nowMillis)) }
 
-    val pulse = rememberInfiniteTransition(label = "clock_dot")
-    val dotAlpha by pulse.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "dot_alpha"
-    )
-
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -203,7 +186,6 @@ private fun LiveBangladeshClockText() {
         Box(
             modifier = Modifier
                 .size(6.dp)
-                .graphicsLayer { alpha = dotAlpha }
                 .clip(CircleShape)
                 .background(EmeraldSuccess)
         )

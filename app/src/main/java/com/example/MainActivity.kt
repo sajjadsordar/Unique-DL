@@ -4,33 +4,22 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PhoneInTalk
@@ -38,22 +27,22 @@ import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -73,7 +62,6 @@ import com.example.data.model.ToolExecutionState
 import com.example.ui.components.DeveloperProfileDialog
 import com.example.ui.components.LiveDateTimeBar
 import com.example.ui.components.SplashIntroOverlay
-import com.example.ui.components.bounceClick
 import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NumberLookupHubScreen
 import com.example.ui.screens.ToolDetailScreen
@@ -146,10 +134,44 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                 contentWindowInsets = WindowInsets.safeDrawing,
                 bottomBar = {
                     if (!useNavRail && isTopLevel) {
-                        FloatingSaasBottomDock(
-                            currentRoute = currentRoute,
-                            onSelect = navigateTopLevel
-                        )
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            HorizontalDivider(
+                                thickness = 0.5.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                            )
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                tonalElevation = 0.dp
+                            ) {
+                                TopLevelDestination.entries.forEach { dest ->
+                                    val selected = currentRoute == dest.route
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTopLevel(dest) },
+                                        modifier = Modifier.testTag("nav_item_${dest.route}"),
+                                        icon = {
+                                            Icon(
+                                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                                contentDescription = dest.label
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = dest.label,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                            )
+                                        },
+                                        colors = NavigationBarItemDefaults.colors(
+                                            selectedIconColor = MaterialTheme.colorScheme.primary,
+                                            selectedTextColor = MaterialTheme.colorScheme.primary,
+                                            indicatorColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             ) { innerPadding ->
@@ -197,10 +219,10 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                                 startDestination = TopLevelDestination.DOWNLOAD.route,
                                 modifier = Modifier.fillMaxSize(),
                                 enterTransition = {
-                                    fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                                    fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
                                 },
                                 exitTransition = {
-                                    fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                    fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
                                 }
                             ) {
                                 composable(TopLevelDestination.DOWNLOAD.route) {
@@ -239,21 +261,21 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                                     arguments = listOf(navArgument("toolKey") { type = NavType.StringType }),
                                     enterTransition = {
                                         slideInHorizontally(
-                                            initialOffsetX = { fullWidth -> fullWidth / 4 },
-                                            animationSpec = tween(220, easing = FastOutSlowInEasing)
-                                        ) + fadeIn(animationSpec = tween(220))
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                        ) + fadeIn(animationSpec = tween(180))
                                     },
                                     exitTransition = {
-                                        fadeOut(animationSpec = tween(140))
+                                        fadeOut(animationSpec = tween(120))
                                     },
                                     popEnterTransition = {
-                                        fadeIn(animationSpec = tween(180))
+                                        fadeIn(animationSpec = tween(140))
                                     },
                                     popExitTransition = {
                                         slideOutHorizontally(
-                                            targetOffsetX = { fullWidth -> fullWidth / 4 },
-                                            animationSpec = tween(200, easing = FastOutSlowInEasing)
-                                        ) + fadeOut(animationSpec = tween(180))
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(160, easing = FastOutSlowInEasing)
+                                        ) + fadeOut(animationSpec = tween(140))
                                     }
                                 ) { entry ->
                                     val toolKey = entry.arguments?.getString("toolKey")
@@ -290,11 +312,12 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
             }
         }
 
-        // Animated UDL Logo Launch Splash Intro
-        SplashIntroOverlay(
-            visible = showSplash,
-            onFinished = { showSplash = false }
-        )
+        // Animated UDL Logo Launch Splash Intro — unmounts completely once finished
+        if (showSplash) {
+            SplashIntroOverlay(
+                onFinished = { showSplash = false }
+            )
+        }
     }
 
     DeveloperProfileDialog(
@@ -304,83 +327,4 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
         onDismiss = viewModel::closeDeveloperDialog,
         onToggleDarkMode = viewModel::toggleDarkMode
     )
-}
-
-@Composable
-private fun FloatingSaasBottomDock(
-    currentRoute: String?,
-    onSelect: (TopLevelDestination) -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
-            shadowElevation = 6.dp
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TopLevelDestination.entries.forEach { dest ->
-                    val selected = currentRoute == dest.route
-                    val pillColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                        } else {
-                            Color.Transparent
-                        },
-                        animationSpec = tween(200),
-                        label = "dock_pill_bg"
-                    )
-                    val tintColor by animateColorAsState(
-                        targetValue = if (selected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        animationSpec = tween(200),
-                        label = "dock_tint"
-                    )
-
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .bounceClick(scaleDown = 0.94f) { onSelect(dest) }
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(pillColor)
-                            .testTag("nav_item_${dest.route}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                            contentDescription = dest.label,
-                            tint = tintColor,
-                            modifier = Modifier.size(21.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = dest.label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                            color = tintColor
-                        )
-                    }
-                }
-            }
-        }
-    }
 }

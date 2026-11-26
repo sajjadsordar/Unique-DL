@@ -45,7 +45,7 @@ fun DeveloperProfileDialog(
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
-                    painter = painterResource(id = R.drawable.unique_dl_logo),
+                    painter = painterResource(id = R.drawable.ic_udl_brand),
                     contentDescription = "Unique DL Logo",
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

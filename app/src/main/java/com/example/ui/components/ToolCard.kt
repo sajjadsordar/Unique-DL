@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,11 +33,68 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ApiToolId
 import com.example.data.model.ApiToolSpec
 
 /**
- * Refined SaaS Bento platform tile with soft top-down brand tint wash,
- * crisp 1dp hairline border, and tactile spring press physics.
+ * Authentic brand icon badge (solid vibrant brand fill + crisp white symbol)
+ * for instant visual recognition and flagship consumer app polish.
+ */
+@Composable
+fun BrandIconBadge(
+    toolId: ApiToolId,
+    accentColor: Color,
+    sizeDp: Int = 46,
+    iconSizeDp: Int = 23,
+    cornerDp: Int = 14,
+    modifier: Modifier = Modifier
+) {
+    val bgBrush = remember(toolId, accentColor) {
+        when (toolId) {
+            ApiToolId.INSTAGRAM_DL -> Brush.linearGradient(
+                listOf(Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF))
+            )
+            ApiToolId.TIKTOK_DL -> Brush.linearGradient(
+                listOf(Color(0xFF0F172A), Color(0xFF1E293B))
+            )
+            ApiToolId.FACEBOOK_DL -> Brush.linearGradient(
+                listOf(Color(0xFF1877F2), Color(0xFF0D5BD9))
+            )
+            ApiToolId.YT_VIDEO_DL, ApiToolId.YT_THUMBNAIL, ApiToolId.YT_BANNER,
+            ApiToolId.YT_LIVE_SUBS, ApiToolId.YT_MONETIZATION, ApiToolId.YT_TITLE_DESC -> Brush.linearGradient(
+                listOf(Color(0xFFFF1A1A), Color(0xFFCC0000))
+            )
+            ApiToolId.PINTEREST_DL -> Brush.linearGradient(
+                listOf(Color(0xFFE60023), Color(0xFFB8001C))
+            )
+            ApiToolId.X_TWITTER_DL -> Brush.linearGradient(
+                listOf(Color(0xFF1E293B), Color(0xFF0F172A))
+            )
+            ApiToolId.NUMBER_INFO -> Brush.linearGradient(
+                listOf(Color(0xFF10B981), Color(0xFF059669))
+            )
+        }
+    }
+    val iconTint = if (toolId == ApiToolId.TIKTOK_DL) Color(0xFF25F4EE) else Color.White
+
+    Box(
+        modifier = modifier
+            .size(sizeDp.dp)
+            .clip(RoundedCornerShape(cornerDp.dp))
+            .background(bgBrush),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = toolIconFor(toolId),
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(iconSizeDp.dp)
+        )
+    }
+}
+
+/**
+ * Clean, snappy platform card with crisp brand badge and native Material ripple (zero lag).
  */
 @Composable
 fun PlatformShortcutTile(
@@ -47,50 +105,26 @@ fun PlatformShortcutTile(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier
-            .bounceClick(scaleDown = 0.94f, onClick = onClick)
-            .testTag("platform_tile_${spec.id.routeKey}"),
+        onClick = onClick,
+        modifier = modifier.testTag("platform_tile_${spec.id.routeKey}"),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            width = 1.dp,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    spec.accentColor.copy(alpha = 0.24f),
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                )
-            )
-        )
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(
-                            spec.accentColor.copy(alpha = 0.09f),
-                            Color.Transparent
-                        )
-                    )
-                )
                 .padding(vertical = 15.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(spec.accentColor.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = toolIconFor(spec.id),
-                    contentDescription = spec.title,
-                    tint = spec.accentColor,
-                    modifier = Modifier.size(23.dp)
-                )
-            }
+            BrandIconBadge(
+                toolId = spec.id,
+                accentColor = spec.accentColor,
+                sizeDp = 48,
+                iconSizeDp = 24,
+                cornerDp = 15
+            )
             Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = label,
@@ -115,7 +149,7 @@ fun PlatformShortcutTile(
 }
 
 /**
- * Clean SaaS grouped list card with subtle 1dp hairline border and inset row dividers.
+ * Clean grouped list section with hairline container and inset dividers.
  */
 @Composable
 fun GroupedToolSection(
@@ -131,9 +165,9 @@ fun GroupedToolSection(
             )
             if (index < tools.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                    modifier = Modifier.padding(start = 68.dp, end = 16.dp),
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                 )
             }
         }
@@ -141,7 +175,7 @@ fun GroupedToolSection(
 }
 
 /**
- * Crisp SaaS list row inside a grouped card.
+ * Clean native list row with vibrant brand icon badge.
  */
 @Composable
 fun GroupedToolRow(
@@ -157,20 +191,13 @@ fun GroupedToolRow(
             .testTag("tool_row_${spec.id.routeKey}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(spec.accentColor.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = toolIconFor(spec.id),
-                contentDescription = spec.title,
-                tint = spec.accentColor,
-                modifier = Modifier.size(21.dp)
-            )
-        }
+        BrandIconBadge(
+            toolId = spec.id,
+            accentColor = spec.accentColor,
+            sizeDp = 40,
+            iconSizeDp = 20,
+            cornerDp = 11
+        )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
