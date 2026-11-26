@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,11 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -68,6 +72,7 @@ import com.example.ui.components.SaasCard
 import com.example.ui.components.StaggeredEntrance
 import com.example.ui.components.bounceClick
 import com.example.ui.components.toolIconFor
+import com.example.ui.theme.AccentNumberInfo
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.UdlRed
@@ -86,6 +91,7 @@ fun MasterDashboardScreen(
     uiState: MasterUiState,
     onToolClick: (ApiToolId) -> Unit,
     onQuickDownload: (ApiToolId, String) -> Unit,
+    onOpenNumberTab: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -144,20 +150,32 @@ fun MasterDashboardScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
                 .testTag("dashboard_list"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // 1. Sleek SaaS Hero Quick-Download Dock
+            // 1. Flagship Hero Quick-Download Dock
             item(key = "hero_dock") {
                 StaggeredEntrance(index = 0) {
                     SaasCard(animateSize = true) {
+                        // Crisp signature top brand hairline
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(UdlRed, Color(0xFFFF6B5B), UdlRedDark)
+                                    )
+                                )
+                        )
+
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f),
+                                            UdlRed.copy(alpha = 0.06f),
                                             Color.Transparent
                                         )
                                     )
@@ -179,10 +197,35 @@ fun MasterDashboardScreen(
                                         )
                                         Spacer(modifier = Modifier.height(3.dp))
                                         Text(
-                                            text = "Paste any video URL to save via Chrome",
+                                            text = "Paste any video URL to save in Chrome",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                    }
+
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = UdlRed.copy(alpha = 0.13f),
+                                        border = BorderStroke(1.dp, UdlRed.copy(alpha = 0.25f))
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Bolt,
+                                                contentDescription = null,
+                                                tint = UdlRed,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Text(
+                                                text = "Auto",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = UdlRed
+                                            )
+                                        }
                                     }
                                 }
 
@@ -246,7 +289,7 @@ fun MasterDashboardScreen(
                                         }
                                     },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(13.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                                     keyboardActions = KeyboardActions(onGo = { submitQuickUrl() }),
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -276,7 +319,7 @@ fun MasterDashboardScreen(
                                                 modifier = Modifier.size(16.dp)
                                             )
                                             Text(
-                                                text = "${spec.title} ready",
+                                                text = "${spec.title} detected",
                                                 style = MaterialTheme.typography.labelMedium,
                                                 fontWeight = FontWeight.Medium,
                                                 color = EmeraldSuccess
@@ -294,13 +337,12 @@ fun MasterDashboardScreen(
 
                                 Spacer(modifier = Modifier.height(14.dp))
 
-                                // Spring-animated SaaS Primary CTA button
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(50.dp)
                                         .bounceClick(scaleDown = 0.97f, onClick = { submitQuickUrl() })
-                                        .clip(RoundedCornerShape(13.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .background(
                                             Brush.horizontalGradient(
                                                 colors = listOf(UdlRed, UdlRedDark)
@@ -334,11 +376,11 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // 2. SaaS Bento Platform Grid (3x2)
+            // 2. Refined 3x2 SaaS Bento Platform Grid
             item(key = "platforms_grid") {
                 StaggeredEntrance(index = 1) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionLabel(text = "Platforms")
+                        SectionLabel(text = "Video Platforms")
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             platformItems.chunked(3).forEach { rowItems ->
                                 Row(
@@ -362,9 +404,85 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // 3. YouTube Studio Utilities
-            item(key = "yt_utilities") {
+            // 3. Number Info Spotlight Banner
+            item(key = "number_spotlight") {
                 StaggeredEntrance(index = 2) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .bounceClick(scaleDown = 0.97f, onClick = onOpenNumberTab)
+                            .testTag("home_number_lookup_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            Brush.horizontalGradient(
+                                listOf(
+                                    AccentNumberInfo.copy(alpha = 0.35f),
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                )
+                            )
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            AccentNumberInfo.copy(alpha = 0.10f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                                .padding(horizontal = 16.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(AccentNumberInfo.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PhoneInTalk,
+                                    contentDescription = null,
+                                    tint = AccentNumberInfo,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Number Info Lookup",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Caller name, SIM operator, WhatsApp & Telegram",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = AccentNumberInfo,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 4. YouTube Studio Utilities
+            item(key = "yt_utilities") {
+                StaggeredEntrance(index = 3) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SectionLabel(text = "YouTube Studio")
                         GroupedToolSection(
@@ -375,10 +493,10 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // 4. Recent Activity
+            // 5. Recent Activity
             if (uiState.recentRuns.isNotEmpty()) {
                 item(key = "recent_runs") {
-                    StaggeredEntrance(index = 3) {
+                    StaggeredEntrance(index = 4) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             SectionLabel(text = "Recent")
                             RecentActivityList(
@@ -390,7 +508,7 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // 5. Minimal Developer Footer
+            // 6. Quiet Developer Footer
             item(key = "footer") {
                 Text(
                     text = "Unique DL  •  Developed by Sajjad Sordar",
@@ -399,7 +517,7 @@ fun MasterDashboardScreen(
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 14.dp)
+                        .padding(top = 2.dp, bottom = 10.dp)
                 )
             }
         }

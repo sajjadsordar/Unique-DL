@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,8 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
@@ -57,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -158,16 +162,16 @@ fun ToolDetailScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(spec.accentColor.copy(alpha = 0.14f)),
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(spec.accentColor.copy(alpha = 0.15f)),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = toolIconFor(toolId),
                             contentDescription = null,
                             tint = spec.accentColor,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
@@ -218,6 +222,21 @@ fun ToolDetailScreen(
             ) {
                 item(key = "input_deck") {
                     SaasCard(animateSize = true) {
+                        // Platform-themed signature top accent bar
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(
+                                            spec.accentColor,
+                                            spec.accentColor.copy(alpha = 0.55f)
+                                        )
+                                    )
+                                )
+                        )
+
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -278,7 +297,7 @@ fun ToolDetailScreen(
                                     }
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(13.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = if (isPhoneTool) KeyboardType.Phone else KeyboardType.Uri,
                                     imeAction = ImeAction.Go
@@ -296,6 +315,32 @@ fun ToolDetailScreen(
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
                             )
+
+                            // Clean Video / Audio mode selector for YouTube Downloader
+                            if (toolId == ApiToolId.YT_VIDEO_DL) {
+                                val currentMode = if (extraParamText.equals("audio", ignoreCase = true)) "audio" else "video"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    ModeSegmentPill(
+                                        label = "Video (MP4)",
+                                        icon = Icons.Rounded.Movie,
+                                        selected = currentMode == "video",
+                                        testTag = "yt_mode_video_pill",
+                                        onClick = { onExtraParamChange("video") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ModeSegmentPill(
+                                        label = "Audio (MP3)",
+                                        icon = Icons.Rounded.MusicNote,
+                                        selected = currentMode == "audio",
+                                        testTag = "yt_mode_audio_pill",
+                                        onClick = { onExtraParamChange("audio") },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
 
                             AnimatedVisibility(
                                 visible = mismatchedTool != null,
@@ -337,7 +382,7 @@ fun ToolDetailScreen(
                                         .testTag("tool_extra_param_field"),
                                     label = { Text(spec.extraParamLabel) },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(13.dp),
+                                    shape = RoundedCornerShape(14.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = MaterialTheme.colorScheme.primary,
                                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
@@ -366,7 +411,6 @@ fun ToolDetailScreen(
                                 }
                             }
 
-                            // Spring-animated SaaS Action Button
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -375,7 +419,7 @@ fun ToolDetailScreen(
                                         keyboard?.hide()
                                         onExecute()
                                     }
-                                    .clip(RoundedCornerShape(13.dp))
+                                    .clip(RoundedCornerShape(14.dp))
                                     .background(
                                         Brush.horizontalGradient(
                                             colors = listOf(UdlRed, UdlRedDark)
@@ -439,6 +483,62 @@ fun ToolDetailScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ModeSegmentPill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = modifier
+            .height(42.dp)
+            .bounceClick(scaleDown = 0.95f, onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = contentColor
+            )
         }
     }
 }

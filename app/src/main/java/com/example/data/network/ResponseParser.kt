@@ -109,7 +109,8 @@ object ResponseParser {
         httpStatus: Int,
         latencyMs: Long,
         rawBody: String,
-        originalInput: String = ""
+        originalInput: String = "",
+        baseUrl: String = ""
     ): ToolResponseResult {
         val cleanRaw = rawBody.trim()
 
@@ -135,7 +136,8 @@ object ResponseParser {
                 is JSONObject -> {
                     val isExplicitFail = (candidate.has("success") && !candidate.optBoolean("success", true)) ||
                         (candidate.has("status") && candidate.optString("status", "").equals("error", true)) ||
-                        (candidate.has("status") && candidate.optString("status", "").equals("false", true))
+                        (candidate.has("status") && candidate.optString("status", "").equals("false", true)) ||
+                        (candidate.has("ok") && !candidate.optBoolean("ok", true))
                     if (isExplicitFail) {
                         explicitErrorMessage = candidate.optString("message", "")
                             .ifBlank { candidate.optString("error", "") }
@@ -146,6 +148,7 @@ object ResponseParser {
                         obj = candidate,
                         prefix = "",
                         toolId = toolId,
+                        baseUrl = baseUrl,
                         infoList = infoList,
                         imageUrls = imageUrls,
                         mediaLinks = mediaLinks
@@ -155,6 +158,7 @@ object ResponseParser {
                     arr = candidate,
                     prefix = "media",
                     toolId = toolId,
+                    baseUrl = baseUrl,
                     infoList = infoList,
                     imageUrls = imageUrls,
                     mediaLinks = mediaLinks
@@ -163,12 +167,12 @@ object ResponseParser {
         }
 
         val unescapedRaw = unescapePayload(cleanRaw)
-        extractHtmlMedia(unescapedRaw, imageUrls, mediaLinks)
+        extractHtmlMedia(unescapedRaw, baseUrl, imageUrls, mediaLinks)
 
         // Fallback URL scanner in case the API returned plain text or non-standard JSON
         if (mediaLinks.isEmpty()) {
             urlRegex.findAll(unescapedRaw).forEach { match ->
-                val url = sanitizeUrl(match.value)
+                val url = sanitizeUrl(match.value, baseUrl)
                 if (isUsefulMediaUrl(url) && !isOriginalInputUrl(url, originalInput)) {
                     classifyUrl(url, inferLabelFromUrl(url), imageUrls, mediaLinks, toolId)
                 }
@@ -432,23 +436,25 @@ object ResponseParser {
         obj: JSONObject,
         prefix: String,
         toolId: ApiToolId,
+        baseUrl: String,
         infoList: MutableList<KeyValueInfo>,
         imageUrls: MutableSet<String>,
         mediaLinks: MutableMap<String, MediaLink>
     ) {
         // First check if this object itself is a single media format descriptor (e.g. {url, quality, ext, size})
-        val directUrlRaw = listOf(
-            "url", "download_url", "downloadUrl", "dlink", "dl", "link", "src",
-            "video_url", "videoUrl", "media_url", "play_url", "hdplay", "play", "wmplay",
-            "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "audio_url"
-        ).firstNotNullOfOrNull { k ->
+        val directUrlKeys = listOf(
+            "url", "download_url", "downloadUrl", "dlink", "dl", "download", "link", "href", "src",
+            "video_url", "videoUrl", "media_url", "stream_url", "file", "play_url",
+            "hdplay", "play", "wmplay", "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "audio_url"
+        )
+        val directUrlRaw = directUrlKeys.firstNotNullOfOrNull { k ->
             val v = obj.opt(k)
-            if (v is String && looksLikeUrl(v)) k to v else null
+            if (v is String && looksLikeUrlOrRelativeDownload(v, k)) k to v else null
         }
 
-        if (directUrlRaw != null && obj.length() <= 16) {
+        if (directUrlRaw != null && obj.length() <= 18) {
             val (matchedKey, rawUrl) = directUrlRaw
-            val cleanUrl = sanitizeUrl(rawUrl)
+            val cleanUrl = sanitizeUrl(rawUrl, baseUrl)
             if (isUsefulMediaUrl(cleanUrl)) {
                 val typeHint = obj.optString("type", "")
                     .ifBlank { obj.optString("mimeType", "") }
@@ -459,7 +465,8 @@ object ResponseParser {
                     typeHint.equals("mp3", true) ||
                     typeHint.equals("m4a", true) ||
                     obj.optBoolean("is_audio", false) ||
-                    (obj.has("hasVideo") && !obj.optBoolean("hasVideo", true) && obj.optBoolean("hasAudio", false))
+                    (obj.has("hasVideo") && !obj.optBoolean("hasVideo", true) && obj.optBoolean("hasAudio", false)) ||
+                    (obj.has("videoAvailable") && !obj.optBoolean("videoAvailable", true) && obj.optBoolean("audioAvailable", false))
                 val quality = obj.optString("qualityLabel", "")
                     .ifBlank { obj.optString("quality", "") }
                     .ifBlank { obj.optString("resolution", "") }
@@ -497,29 +504,28 @@ object ResponseParser {
 
             when (value) {
                 is JSONObject -> {
-                    walkJsonObject(value, fullKey, toolId, infoList, imageUrls, mediaLinks)
+                    walkJsonObject(value, fullKey, toolId, baseUrl, infoList, imageUrls, mediaLinks)
                 }
                 is JSONArray -> {
-                    walkJsonArray(value, fullKey, toolId, infoList, imageUrls, mediaLinks)
+                    walkJsonArray(value, fullKey, toolId, baseUrl, infoList, imageUrls, mediaLinks)
                 }
                 else -> {
                     val str = value.toString().trim()
                     if (str.isEmpty() || str.equals("null", true)) continue
                     if (str.contains("<a ", true) || str.contains("<img ", true) || str.contains("<video", true)) {
-                        extractHtmlMedia(unescapePayload(str), imageUrls, mediaLinks)
+                        extractHtmlMedia(unescapePayload(str), baseUrl, imageUrls, mediaLinks)
                         val stripped = stripHtmlTags(str).trim()
                         if (stripped.isNotEmpty() && stripped.length < 300) {
                             infoList.add(KeyValueInfo(formatReadableKey(key), stripped))
                         }
-                    } else if (looksLikeUrl(str)) {
+                    } else if (looksLikeUrlOrRelativeDownload(str, lowerKey)) {
                         if (lowerKey in nonDownloadUrlKeys) continue
-                        val cleanUrl = sanitizeUrl(str)
+                        val cleanUrl = sanitizeUrl(str, baseUrl)
                         if (isUsefulMediaUrl(cleanUrl)) {
                             val label = friendlyMediaLabel(key, "", cleanUrl)
                             classifyUrl(cleanUrl, label, imageUrls, mediaLinks, toolId)
                         }
                     } else if (str.length <= 4000 && lowerKey !in technicalNoiseKeys) {
-                        // Avoid dumping low-level promo strings like "DARK LMNx9" or "@x_LMNx9"
                         if (str.equals("DARK LMNx9", true) || str.startsWith("@x_LMNx9", true)) continue
                         val highlight = lowerKey.contains("sub") ||
                             lowerKey.contains("monetiz") ||
@@ -537,6 +543,7 @@ object ResponseParser {
         arr: JSONArray,
         prefix: String,
         toolId: ApiToolId,
+        baseUrl: String,
         infoList: MutableList<KeyValueInfo>,
         imageUrls: MutableSet<String>,
         mediaLinks: MutableMap<String, MediaLink>
@@ -544,12 +551,12 @@ object ResponseParser {
         for (i in 0 until minOf(arr.length(), 30)) {
             val item = arr.opt(i) ?: continue
             when (item) {
-                is JSONObject -> walkJsonObject(item, prefix, toolId, infoList, imageUrls, mediaLinks)
-                is JSONArray -> walkJsonArray(item, prefix, toolId, infoList, imageUrls, mediaLinks)
+                is JSONObject -> walkJsonObject(item, prefix, toolId, baseUrl, infoList, imageUrls, mediaLinks)
+                is JSONArray -> walkJsonArray(item, prefix, toolId, baseUrl, infoList, imageUrls, mediaLinks)
                 else -> {
                     val str = item.toString().trim()
                     if (looksLikeUrl(str)) {
-                        val clean = sanitizeUrl(str)
+                        val clean = sanitizeUrl(str, baseUrl)
                         if (isUsefulMediaUrl(clean)) {
                             classifyUrl(clean, friendlyMediaLabel(prefix, "", clean), imageUrls, mediaLinks, toolId)
                         }
@@ -563,17 +570,18 @@ object ResponseParser {
 
     private fun extractHtmlMedia(
         html: String,
+        baseUrl: String,
         imageUrls: MutableSet<String>,
         mediaLinks: MutableMap<String, MediaLink>
     ) {
         imgSrcRegex.findAll(html).forEach { m ->
-            val url = sanitizeUrl(m.groupValues[1])
+            val url = sanitizeUrl(m.groupValues[1], baseUrl)
             if (looksLikeUrl(url) && isUsefulMediaUrl(url)) {
                 imageUrls.add(url)
             }
         }
         videoSrcRegex.findAll(html).forEach { m ->
-            val url = sanitizeUrl(m.groupValues[1])
+            val url = sanitizeUrl(m.groupValues[1], baseUrl)
             if (looksLikeUrl(url) && isUsefulMediaUrl(url)) {
                 mediaLinks.putIfAbsent(
                     url,
@@ -582,7 +590,7 @@ object ResponseParser {
             }
         }
         hrefRegex.findAll(html).forEach { m ->
-            val url = sanitizeUrl(m.groupValues[1])
+            val url = sanitizeUrl(m.groupValues[1], baseUrl)
             if (looksLikeUrl(url) && isUsefulDownloadHref(url)) {
                 classifyUrl(url, inferLabelFromUrl(url), imageUrls, mediaLinks, null)
             }
@@ -686,6 +694,19 @@ object ResponseParser {
         return t.startsWith("https://", true) || t.startsWith("http://", true) || t.startsWith("//")
     }
 
+    private fun looksLikeUrlOrRelativeDownload(value: String, key: String): Boolean {
+        val t = value.trim()
+        if (looksLikeUrl(t)) return true
+        val lowerKey = key.lowercase(Locale.US)
+        val isUrlField = lowerKey.contains("url") || lowerKey.contains("link") ||
+            lowerKey.contains("download") || lowerKey == "dl" || lowerKey == "dlink" ||
+            lowerKey == "href" || lowerKey == "src" || lowerKey == "play" ||
+            lowerKey == "hdplay" || lowerKey == "wmplay" || lowerKey == "file"
+        if (!isUrlField) return false
+        return t.startsWith("/") || t.startsWith("./") ||
+            t.startsWith("api.php", true) || t.startsWith("download", true)
+    }
+
     private fun isOriginalInputUrl(candidate: String, originalInput: String): Boolean {
         if (originalInput.isBlank()) return false
         val a = candidate.trim().trimEnd('/')
@@ -697,7 +718,6 @@ object ResponseParser {
         val lower = url.lowercase(Locale.US)
         if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
 
-        // Block only the bare homepage of promo sites (NEVER block API proxy download paths!)
         val uri = runCatching { URI(url) }.getOrNull()
         val host = uri?.host?.lowercase(Locale.US).orEmpty()
         val path = uri?.path.orEmpty().trimEnd('/')
@@ -760,14 +780,22 @@ object ResponseParser {
         }
     }
 
-    private fun sanitizeUrl(url: String): String {
+    private fun sanitizeUrl(url: String, baseUrl: String = ""): String {
         val cleaned = url
             .replace("\\/", "/")
             .replace("\\u0026", "&")
             .replace("&amp;", "&")
             .trimEnd('"', '\'', ',', ';', ')', ']')
             .trim()
-        return if (cleaned.startsWith("//")) "https:$cleaned" else cleaned
+        return when {
+            cleaned.startsWith("//") -> "https:$cleaned"
+            cleaned.startsWith("http://", true) || cleaned.startsWith("https://", true) -> cleaned
+            baseUrl.isNotBlank() && (cleaned.startsWith("/") || cleaned.startsWith("./") ||
+                cleaned.startsWith("api.php", true) || cleaned.startsWith("download", true)) -> {
+                runCatching { URI(baseUrl).resolve(cleaned).toString() }.getOrDefault(cleaned)
+            }
+            else -> cleaned
+        }
     }
 
     private fun unescapePayload(raw: String): String {

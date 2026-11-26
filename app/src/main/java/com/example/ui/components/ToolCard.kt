@@ -25,6 +25,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,7 +35,8 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ApiToolSpec
 
 /**
- * Tactile SaaS Bento platform tile with crisp 1dp hairline border and spring press physics.
+ * Refined SaaS Bento platform tile with soft top-down brand tint wash,
+ * crisp 1dp hairline border, and tactile spring press physics.
  */
 @Composable
 fun PlatformShortcutTile(
@@ -47,32 +50,48 @@ fun PlatformShortcutTile(
         modifier = modifier
             .bounceClick(scaleDown = 0.94f, onClick = onClick)
             .testTag("platform_tile_${spec.id.routeKey}"),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f))
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    spec.accentColor.copy(alpha = 0.24f),
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                )
+            )
+        )
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 14.dp, horizontal = 8.dp),
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            spec.accentColor.copy(alpha = 0.09f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(vertical = 15.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(spec.accentColor.copy(alpha = 0.14f)),
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(spec.accentColor.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = toolIconFor(spec.id),
                     contentDescription = spec.title,
                     tint = spec.accentColor,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(23.dp)
                 )
             }
-            Spacer(modifier = Modifier.height(9.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
@@ -140,8 +159,8 @@ fun GroupedToolRow(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(11.dp))
+                .size(42.dp)
+                .clip(RoundedCornerShape(12.dp))
                 .background(spec.accentColor.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center
         ) {
@@ -149,7 +168,7 @@ fun GroupedToolRow(
                 imageVector = toolIconFor(spec.id),
                 contentDescription = spec.title,
                 tint = spec.accentColor,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(21.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
