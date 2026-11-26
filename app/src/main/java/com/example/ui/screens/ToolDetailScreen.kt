@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,25 +12,29 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -43,22 +43,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
-import com.example.ui.components.toolIconFor
 import com.example.util.MediaSaver
 import kotlinx.coroutines.delay
 
@@ -75,418 +74,275 @@ fun ToolDetailScreen(
     onClearResult: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val spec = remember(toolId) { ApiToolCatalog.getSpec(toolId) }
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val spec = remember(toolId) { ApiToolCatalog.getSpec(toolId) }
 
-    var showAdvanced by remember { mutableStateOf(false) }
-    var liveAutoRefresh by remember { mutableStateOf(false) }
+    var liveAutoRefresh by rememberSaveable(toolId) { mutableStateOf(false) }
 
-    LaunchedEffect(liveAutoRefresh, toolId, inputText) {
-        if (spec.supportsLiveRefresh && liveAutoRefresh && inputText.isNotBlank()) {
+    LaunchedEffect(liveAutoRefresh, inputText) {
+        if (liveAutoRefresh && spec.supportsLiveRefresh && inputText.isNotBlank()) {
             while (liveAutoRefresh) {
-                delay(10_000L)
+                delay(15_000L)
                 onExecute()
             }
         }
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .testTag("tool_detail_screen_${spec.id.routeKey}"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Header Bar
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.75f))
-                        .testTag("tool_back_btn")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Navigate back",
-                        tint = MaterialTheme.colorScheme.onSurface
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = spec.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = spec.endpointLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = spec.accentColor
-                    )
-                }
-            }
-        }
+    val isLoading = executionState is ToolExecutionState.Loading
+    val isPhoneTool = toolId == ApiToolId.NUMBER_INFO
+    val isDownloadTool = toolId in setOf(
+        ApiToolId.YT_VIDEO_DL, ApiToolId.TIKTOK_DL, ApiToolId.FACEBOOK_DL,
+        ApiToolId.INSTAGRAM_DL, ApiToolId.PINTEREST_DL, ApiToolId.X_TWITTER_DL,
+        ApiToolId.YT_THUMBNAIL, ApiToolId.YT_BANNER
+    )
 
-        // Accent Tool Overview Banner
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.38f))
-            ) {
+    Column(modifier = modifier.fillMaxSize()) {
+        // Native Detail Top Bar
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(spec.accentColor.copy(alpha = 0.16f), MaterialTheme.colorScheme.surface)
-                            )
-                        )
-                        .padding(14.dp),
+                        .padding(horizontal = 4.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(spec.accentColor.copy(alpha = 0.22f)),
-                        contentAlignment = Alignment.Center
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.testTag("tool_back_button")
                     ) {
                         Icon(
-                            imageVector = toolIconFor(spec.id),
-                            contentDescription = spec.title,
-                            tint = spec.accentColor,
-                            modifier = Modifier.size(26.dp)
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = spec.subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = spec.methodBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = spec.accentColor,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Clean Input Card (no Try Sample clutter)
-        item {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = spec.inputLabel,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(8.dp))
-
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = onInputChange,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("tool_primary_input"),
-                        placeholder = { Text(spec.inputPlaceholder) },
-                        singleLine = true,
+                        text = spec.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
-                        shape = RoundedCornerShape(14.dp),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = if (spec.id == ApiToolId.NUMBER_INFO) KeyboardType.Phone else KeyboardType.Uri,
-                            imeAction = ImeAction.Go
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onGo = {
-                                keyboard?.hide()
-                                onExecute()
-                            }
-                        ),
-                        trailingIcon = {
-                            Row {
-                                if (inputText.isNotEmpty()) {
-                                    IconButton(onClick = {
-                                        onInputChange("")
-                                        onClearResult()
-                                    }) {
-                                        Icon(Icons.Rounded.Close, contentDescription = "Clear input")
-                                    }
-                                }
-                                IconButton(
-                                    onClick = {
-                                        MediaSaver.readClipboard(context)?.let { onInputChange(it) }
-                                    },
-                                    modifier = Modifier.testTag("tool_paste_btn")
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.ContentPaste,
-                                        contentDescription = "Paste from clipboard",
-                                        tint = spec.accentColor
-                                    )
-                                }
-                            }
-                        }
-                    )
-
-                    if (spec.extraParamLabel != null) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showAdvanced = !showAdvanced }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                Icons.Rounded.Tune,
-                                contentDescription = "Advanced parameters",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = "Advanced: ${spec.extraParamLabel}",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        AnimatedVisibility(visible = showAdvanced) {
-                            OutlinedTextField(
-                                value = extraParamText,
-                                onValueChange = onExtraParamChange,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 6.dp),
-                                label = { Text(spec.extraParamLabel) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp)
-                            )
-                        }
-                    }
-
-                    if (spec.supportsLiveRefresh) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = "Auto-Refresh Live Count",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                                Text(
-                                    text = "Updates automatically every 10 seconds",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = liveAutoRefresh,
-                                onCheckedChange = { liveAutoRefresh = it }
-                            )
-                        }
-                    }
-
-                    Spacer(Modifier.height(14.dp))
-
-                    val isLoading = executionState is ToolExecutionState.Loading
-                    Button(
-                        onClick = {
-                            keyboard?.hide()
-                            onExecute()
-                        },
-                        enabled = !isLoading,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("tool_execute_btn"),
-                        shape = RoundedCornerShape(15.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = spec.accentColor,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        )
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.5.dp,
-                                color = MaterialTheme.colorScheme.onPrimary
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text("Processing...", fontWeight = FontWeight.Bold)
-                        } else {
+                            .weight(1f)
+                            .padding(end = 8.dp)
+                    )
+                    if (executionState !is ToolExecutionState.Idle) {
+                        IconButton(
+                            onClick = onClearResult,
+                            modifier = Modifier.testTag("tool_clear_result_button")
+                        ) {
                             Icon(
-                                imageVector = toolIconFor(spec.id),
-                                contentDescription = null,
-                                modifier = Modifier.size(20.dp)
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Clear results",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(spec.actionLabel, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
+                HorizontalDivider(
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant
+                )
             }
         }
 
-        // Execution Output Area
-        item {
-            when (executionState) {
-                is ToolExecutionState.Idle -> {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 640.dp)
+                    .testTag("tool_detail_list"),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                // Clean Input Card
+                item {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Icon(
-                                imageVector = toolIconFor(spec.id),
-                                contentDescription = null,
-                                tint = spec.accentColor.copy(alpha = 0.75f),
-                                modifier = Modifier.size(36.dp)
-                            )
-                            Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "Ready to Go",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = if (spec.id == ApiToolId.NUMBER_INFO) {
-                                    "Enter a phone number above and tap ${spec.actionLabel}."
-                                } else {
-                                    "Paste your link above, tap ${spec.actionLabel}, and downloads open directly in Google Chrome."
-                                },
+                                text = spec.subtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
-                    }
-                }
 
-                is ToolExecutionState.Loading -> {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.38f))
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            CircularProgressIndicator(
-                                color = spec.accentColor,
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column {
-                                Text(
-                                    text = "Fetching Media...",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface
+                            OutlinedTextField(
+                                value = inputText,
+                                onValueChange = onInputChange,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("tool_input_field"),
+                                placeholder = {
+                                    Text(
+                                        text = spec.inputPlaceholder,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = if (isPhoneTool) Icons.Rounded.Phone else Icons.Rounded.Link,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                trailingIcon = {
+                                    if (inputText.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = { onInputChange("") },
+                                            modifier = Modifier.testTag("tool_input_clear_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Clear,
+                                                contentDescription = "Clear",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    } else {
+                                        IconButton(
+                                            onClick = {
+                                                MediaSaver.readClipboard(context)?.let { onInputChange(it) }
+                                            },
+                                            modifier = Modifier.testTag("tool_input_paste_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentPaste,
+                                                contentDescription = "Paste",
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
+                                        }
+                                    }
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = if (isPhoneTool) KeyboardType.Phone else KeyboardType.Uri,
+                                    imeAction = ImeAction.Go
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onGo = {
+                                        keyboard?.hide()
+                                        onExecute()
+                                    }
+                                ),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
-                                Text(
-                                    text = spec.endpointLabel,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            if (spec.extraParamLabel != null) {
+                                OutlinedTextField(
+                                    value = extraParamText,
+                                    onValueChange = onExtraParamChange,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("tool_extra_param_field"),
+                                    label = { Text(spec.extraParamLabel) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                                    )
                                 )
                             }
-                        }
-                    }
-                }
 
-                is ToolExecutionState.Error -> {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("tool_error_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = "Request error",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = "Request Failed",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onErrorContainer
-                                )
+                            if (spec.supportsLiveRefresh) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Auto-refresh every 15s",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Switch(
+                                        checked = liveAutoRefresh,
+                                        onCheckedChange = { liveAutoRefresh = it },
+                                        modifier = Modifier.testTag("live_refresh_switch")
+                                    )
+                                }
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = executionState.message,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
-                            Spacer(Modifier.height(12.dp))
-                            OutlinedButton(
-                                onClick = onExecute,
-                                shape = RoundedCornerShape(12.dp)
+
+                            Button(
+                                onClick = {
+                                    keyboard?.hide()
+                                    onExecute()
+                                },
+                                enabled = !isLoading,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("tool_execute_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
                             ) {
-                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Retry")
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("Fetching...")
+                                } else {
+                                    Icon(
+                                        imageVector = if (isDownloadTool) Icons.Rounded.Download else Icons.Rounded.Search,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = spec.actionLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                is ToolExecutionState.Success -> {
-                    ToolResultView(
-                        result = executionState.result,
-                        accentColor = spec.accentColor,
-                        rawInput = inputText
-                    )
+                // Result Section
+                if (executionState !is ToolExecutionState.Idle) {
+                    item {
+                        ToolResultView(
+                            toolId = toolId,
+                            state = executionState,
+                            accentColor = spec.accentColor,
+                            onRetry = onExecute
+                        )
+                    }
                 }
             }
         }
-
-        item { Spacer(Modifier.height(14.dp)) }
     }
 }

@@ -16,14 +16,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -54,9 +53,8 @@ import com.example.data.model.ToolExecutionState
 import com.example.ui.components.DeveloperProfileDialog
 import com.example.ui.components.LiveDateTimeBar
 import com.example.ui.screens.MasterDashboardScreen
-import com.example.ui.screens.SocialHubScreen
+import com.example.ui.screens.NumberLookupHubScreen
 import com.example.ui.screens.ToolDetailScreen
-import com.example.ui.screens.UtilitiesHubScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.SRMasterKitTheme
 import com.example.ui.viewmodel.MasterViewModel
@@ -82,10 +80,9 @@ private enum class TopLevelDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    HOME("home", "Home", Icons.Rounded.Dashboard, Icons.Outlined.Dashboard),
+    DOWNLOAD("download", "Download", Icons.Rounded.Download, Icons.Outlined.Download),
     YOUTUBE("youtube", "YouTube", Icons.Rounded.PlayCircle, Icons.Outlined.PlayCircle),
-    SOCIAL("social", "Social", Icons.Rounded.Download, Icons.Outlined.Download),
-    UTILITIES("utilities", "Lookup", Icons.Rounded.PhoneInTalk, Icons.Outlined.PhoneInTalk)
+    NUMBER_INFO("number_info", "Number Info", Icons.Rounded.PhoneInTalk, Icons.Outlined.PhoneInTalk)
 }
 
 private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
@@ -125,38 +122,44 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
                 if (!useNavRail && isTopLevel) {
-                    NavigationBar(
-                        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        tonalElevation = 0.dp,
-                        windowInsets = WindowInsets(0, 0, 0, 0)
-                    ) {
-                        TopLevelDestination.entries.forEach { dest ->
-                            val selected = currentRoute == dest.route
-                            NavigationBarItem(
-                                selected = selected,
-                                onClick = { navigateTopLevel(dest) },
-                                modifier = Modifier.testTag("nav_item_${dest.route}"),
-                                icon = {
-                                    Icon(
-                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                        contentDescription = dest.label
+                    Column {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                        NavigationBar(
+                            modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            tonalElevation = 0.dp,
+                            windowInsets = WindowInsets(0, 0, 0, 0)
+                        ) {
+                            TopLevelDestination.entries.forEach { dest ->
+                                val selected = currentRoute == dest.route
+                                NavigationBarItem(
+                                    selected = selected,
+                                    onClick = { navigateTopLevel(dest) },
+                                    modifier = Modifier.testTag("nav_item_${dest.route}"),
+                                    icon = {
+                                        Icon(
+                                            imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                            contentDescription = dest.label
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = dest.label,
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                    },
+                                    colors = NavigationBarItemDefaults.colors(
+                                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                },
-                                label = {
-                                    Text(
-                                        text = dest.label,
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.primary,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                            )
+                            }
                         }
                     }
                 }
@@ -189,31 +192,33 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    // Live Bangladesh Date, Day & Time bar at top
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                ) {
+                    // Persistent native app bar with Unique DL logo & live Bangladesh time/date
                     LiveDateTimeBar(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
+                        isDarkMode = isDarkMode,
+                        onToggleTheme = viewModel::toggleDarkMode,
+                        onOpenAbout = viewModel::openDeveloperDialog
                     )
 
                     Box(modifier = Modifier.weight(1f)) {
                         NavHost(
                             navController = navController,
-                            startDestination = TopLevelDestination.HOME.route,
+                            startDestination = TopLevelDestination.DOWNLOAD.route,
                             modifier = Modifier.fillMaxSize()
                         ) {
-                            composable(TopLevelDestination.HOME.route) {
+                            composable(TopLevelDestination.DOWNLOAD.route) {
                                 MasterDashboardScreen(
                                     uiState = uiState,
-                                    isDarkMode = isDarkMode,
-                                    onSearchChange = viewModel::updateSearchQuery,
-                                    onCategorySelect = viewModel::selectCategory,
                                     onToolClick = navigateToTool,
-                                    onSmartPasteDetected = { toolId, text ->
-                                        viewModel.updateToolInput(toolId, text)
+                                    onQuickDownload = { toolId, link ->
+                                        viewModel.updateToolInput(toolId, link)
+                                        viewModel.executeTool(toolId, link)
                                         navigateToTool(toolId)
-                                    },
-                                    onToggleTheme = viewModel::toggleDarkMode,
-                                    onOpenDeveloperDialog = viewModel::openDeveloperDialog
+                                    }
                                 )
                             }
 
@@ -221,14 +226,15 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                                 YouTubeHubScreen(onToolClick = navigateToTool)
                             }
 
-                            composable(TopLevelDestination.SOCIAL.route) {
-                                SocialHubScreen(onToolClick = navigateToTool)
-                            }
-
-                            composable(TopLevelDestination.UTILITIES.route) {
-                                UtilitiesHubScreen(
+                            composable(TopLevelDestination.NUMBER_INFO.route) {
+                                val numberInput = uiState.toolInputs[ApiToolId.NUMBER_INFO].orEmpty()
+                                val numberState = uiState.toolStates[ApiToolId.NUMBER_INFO] ?: ToolExecutionState.Idle
+                                NumberLookupHubScreen(
+                                    inputText = numberInput,
+                                    executionState = numberState,
                                     recentRuns = uiState.recentRuns,
-                                    onToolClick = navigateToTool
+                                    onInputChange = { viewModel.updateToolInput(ApiToolId.NUMBER_INFO, it) },
+                                    onExecute = { viewModel.executeTool(ApiToolId.NUMBER_INFO) }
                                 )
                             }
 
@@ -262,7 +268,6 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
         }
     }
 
-    // Developer Info & Theme Settings Dialog
     DeveloperProfileDialog(
         visible = uiState.showDeveloperDialog,
         isDarkMode = isDarkMode,

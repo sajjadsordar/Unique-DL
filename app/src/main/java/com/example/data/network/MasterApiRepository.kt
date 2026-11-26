@@ -1,6 +1,8 @@
 package com.example.data.network
 
 import com.example.data.model.ApiToolId
+import com.example.data.model.MediaLink
+import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -19,16 +21,16 @@ import java.util.concurrent.TimeUnit
 class MasterApiRepository {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
     companion object {
         private const val BROWSER_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 
@@ -37,9 +39,14 @@ class MasterApiRepository {
         input: String,
         extraParam: String? = null
     ): Result<ToolResponseResult> = withContext(Dispatchers.IO) {
-        val trimmedInput = input.trim()
-        if (trimmedInput.isEmpty()) {
-            return@withContext Result.failure(IllegalArgumentException("Please enter a valid input first."))
+        val rawTrimmed = input.trim()
+        if (rawTrimmed.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("Please paste a valid link or number first."))
+        }
+        val trimmedInput = if (toolId == ApiToolId.NUMBER_INFO) {
+            rawTrimmed
+        } else {
+            ResponseParser.extractFirstUrl(rawTrimmed) ?: rawTrimmed
         }
 
         val startTime = System.currentTimeMillis()
@@ -47,10 +54,54 @@ class MasterApiRepository {
             val request = buildRequest(toolId, trimmedInput, extraParam?.trim())
             client.newCall(request).execute().use { response ->
                 val latencyMs = System.currentTimeMillis() - startTime
+                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                val finalUrl = response.request.url.toString()
+
+                // If the endpoint redirects directly to a binary video/audio/download stream, don't read body as text!
+                if (contentType.startsWith("video/") ||
+                    contentType.startsWith("audio/") ||
+                    contentType.startsWith("application/octet-stream")
+                ) {
+                    val mediaType = if (contentType.startsWith("audio/")) MediaType.AUDIO else MediaType.VIDEO
+                    val label = if (mediaType == MediaType.AUDIO) "Audio Download" else "Video Download"
+                    return@withContext Result.success(
+                        ToolResponseResult(
+                            toolId = toolId,
+                            httpStatus = response.code,
+                            latencyMs = latencyMs,
+                            headline = "Ready to Download",
+                            badgeStatus = "READY",
+                            badgePositive = true,
+                            mediaLinks = listOf(
+                                MediaLink(
+                                    label = label,
+                                    url = finalUrl,
+                                    quality = if (mediaType == MediaType.AUDIO) "MP3" else "HD MP4",
+                                    type = mediaType
+                                )
+                            )
+                        )
+                    )
+                }
+
+                if (contentType.startsWith("image/")) {
+                    return@withContext Result.success(
+                        ToolResponseResult(
+                            toolId = toolId,
+                            httpStatus = response.code,
+                            latencyMs = latencyMs,
+                            headline = "Image Ready",
+                            badgeStatus = "READY",
+                            badgePositive = true,
+                            imageUrls = listOf(finalUrl)
+                        )
+                    )
+                }
+
                 val bodyText = response.body?.string().orEmpty()
                 if (!response.isSuccessful && bodyText.isBlank()) {
                     return@withContext Result.failure(
-                        IOException("Server returned HTTP ${response.code} (${response.message})")
+                        IOException("Server returned HTTP ${response.code}. Please try again.")
                     )
                 }
 
@@ -61,11 +112,23 @@ class MasterApiRepository {
                     rawBody = bodyText,
                     originalInput = trimmedInput
                 )
+
+                // Surface explicit API error messages cleanly when zero downloadable media was returned
+                if (parsed.mediaLinks.isEmpty() &&
+                    parsed.imageUrls.isEmpty() &&
+                    parsed.badgePositive == false &&
+                    !parsed.descriptionText.isNullOrBlank() &&
+                    toolId != ApiToolId.YT_MONETIZATION &&
+                    toolId != ApiToolId.NUMBER_INFO
+                ) {
+                    return@withContext Result.failure(IOException(parsed.descriptionText))
+                }
+
                 Result.success(parsed)
             }
         } catch (e: Exception) {
             Result.failure(
-                IOException(e.localizedMessage ?: "Network request failed. Please check your connection.", e)
+                IOException(e.localizedMessage ?: "Network error. Check your internet connection.", e)
             )
         }
     }
@@ -76,7 +139,7 @@ class MasterApiRepository {
             .header("Accept", "application/json, text/plain, text/html, */*")
 
         return when (toolId) {
-            // 1. YT Video Download API (New lmnx9.shop endpoint)
+            // 1. YouTube Video Download API (lmnx9.shop)
             ApiToolId.YT_VIDEO_DL -> {
                 val httpUrl = "https://lmnx9.shop/api/download/youtube.php".toHttpUrl()
                     .newBuilder()
@@ -84,11 +147,12 @@ class MasterApiRepository {
                     .build()
                 baseHeaders
                     .url(httpUrl)
+                    .header("Referer", "https://lmnx9.shop/")
                     .get()
                     .build()
             }
 
-            // 2. TikTok Video Download API (New lmnx9.shop endpoint)
+            // 2. TikTok Video Download API (lmnx9.shop)
             ApiToolId.TIKTOK_DL -> {
                 val httpUrl = "https://lmnx9.shop/api/download/tiktok.php".toHttpUrl()
                     .newBuilder()
@@ -96,11 +160,12 @@ class MasterApiRepository {
                     .build()
                 baseHeaders
                     .url(httpUrl)
+                    .header("Referer", "https://lmnx9.shop/")
                     .get()
                     .build()
             }
 
-            // 3. Facebook Video Download API (New lmnx9.shop endpoint)
+            // 3. Facebook Video Download API (lmnx9.shop)
             ApiToolId.FACEBOOK_DL -> {
                 val httpUrl = "https://lmnx9.shop/api/download/facebook.php".toHttpUrl()
                     .newBuilder()
@@ -108,6 +173,7 @@ class MasterApiRepository {
                     .build()
                 baseHeaders
                     .url(httpUrl)
+                    .header("Referer", "https://lmnx9.shop/")
                     .get()
                     .build()
             }

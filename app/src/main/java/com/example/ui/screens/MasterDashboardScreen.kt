@@ -1,13 +1,9 @@
 package com.example.ui.screens
 
-import android.widget.Toast
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,23 +14,21 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoFixHigh
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -43,476 +37,389 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.R
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
-import com.example.data.model.ToolCategory
+import com.example.data.model.RecentRunItem
 import com.example.data.network.ResponseParser
-import com.example.data.prefs.AppPreferences
-import com.example.ui.components.BentoToolCard
-import com.example.ui.components.toolIconFor
-import com.example.ui.theme.UdlCrimson
+import com.example.ui.components.GroupedToolSection
+import com.example.ui.components.PlatformShortcutTile
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.ErrorRed
 import com.example.ui.viewmodel.MasterUiState
 import com.example.util.MediaSaver
 
 @Composable
 fun MasterDashboardScreen(
     uiState: MasterUiState,
-    isDarkMode: Boolean,
-    onSearchChange: (String) -> Unit,
-    onCategorySelect: (ToolCategory?) -> Unit,
     onToolClick: (ApiToolId) -> Unit,
-    onSmartPasteDetected: (ApiToolId, String) -> Unit,
-    onToggleTheme: () -> Unit,
-    onOpenDeveloperDialog: () -> Unit,
+    onQuickDownload: (ApiToolId, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val keyboard = LocalSoftwareKeyboardController.current
 
-    val spotlightTools = remember {
+    var quickUrl by rememberSaveable { mutableStateOf("") }
+    var inlineError by remember { mutableStateOf<String?>(null) }
+
+    val detectedTool = remember(quickUrl) {
+        if (quickUrl.isBlank()) null else ResponseParser.detectToolFromUrl(quickUrl)
+    }
+
+    val platformShortcuts = remember {
         listOf(
-            ApiToolCatalog.getSpec(ApiToolId.YT_VIDEO_DL),
-            ApiToolCatalog.getSpec(ApiToolId.TIKTOK_DL),
-            ApiToolCatalog.getSpec(ApiToolId.FACEBOOK_DL),
-            ApiToolCatalog.getSpec(ApiToolId.INSTAGRAM_DL)
+            ApiToolCatalog.getSpec(ApiToolId.YT_VIDEO_DL) to "YouTube",
+            ApiToolCatalog.getSpec(ApiToolId.TIKTOK_DL) to "TikTok",
+            ApiToolCatalog.getSpec(ApiToolId.FACEBOOK_DL) to "Facebook",
+            ApiToolCatalog.getSpec(ApiToolId.INSTAGRAM_DL) to "Instagram",
+            ApiToolCatalog.getSpec(ApiToolId.PINTEREST_DL) to "Pinterest",
+            ApiToolCatalog.getSpec(ApiToolId.X_TWITTER_DL) to "X / Twitter"
         )
     }
 
-    val filteredTools = remember(uiState.searchQuery, uiState.selectedCategory) {
-        ApiToolCatalog.allTools.filter { spec ->
-            val matchesCategory = uiState.selectedCategory == null || spec.category == uiState.selectedCategory
-            val q = uiState.searchQuery.trim()
-            val matchesQuery = q.isEmpty() ||
-                spec.title.contains(q, ignoreCase = true) ||
-                spec.shortTitle.contains(q, ignoreCase = true) ||
-                spec.subtitle.contains(q, ignoreCase = true)
-            matchesCategory && matchesQuery
-        }
+    val youtubeUtilities = remember {
+        listOf(
+            ApiToolCatalog.getSpec(ApiToolId.YT_THUMBNAIL),
+            ApiToolCatalog.getSpec(ApiToolId.YT_BANNER),
+            ApiToolCatalog.getSpec(ApiToolId.YT_LIVE_SUBS),
+            ApiToolCatalog.getSpec(ApiToolId.YT_MONETIZATION),
+            ApiToolCatalog.getSpec(ApiToolId.YT_TITLE_DESC)
+        )
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val columns = when {
-            maxWidth >= 900.dp -> 4
-            maxWidth >= 600.dp -> 3
-            else -> 2
+    fun submitQuickUrl() {
+        val trimmed = quickUrl.trim()
+        if (trimmed.isEmpty()) {
+            inlineError = "Paste a video link first."
+            return
         }
+        val target = ResponseParser.detectToolFromUrl(trimmed)
+        if (target == null) {
+            inlineError = "Link not recognized. Choose a platform below."
+            return
+        }
+        inlineError = null
+        keyboard?.hide()
+        onQuickDownload(target, trimmed)
+    }
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(columns),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
+    ) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .testTag("dashboard_list"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            // Redesigned UDL Crimson-Carbon Hero Card
-            item(span = { GridItemSpan(columns) }) {
-                UniqueDlHeroHeader(
-                    isDarkMode = isDarkMode,
-                    onToggleTheme = onToggleTheme,
-                    onOpenDeveloperDialog = onOpenDeveloperDialog
-                )
-            }
-
-            // Quick Spotlight Strip for Top Video Downloaders
-            item(span = { GridItemSpan(columns) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Quick Video Download",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        fontWeight = FontWeight.Bold
-                    )
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier.fillMaxWidth()
+            // 1. Direct Universal Link Downloader Card
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surface
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
                     ) {
-                        items(spotlightTools.size) { idx ->
-                            val spec = spotlightTools[idx]
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .clickable { onToolClick(spec.id) }
-                                    .testTag("spotlight_${spec.id.routeKey}"),
-                                shape = RoundedCornerShape(16.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(1.dp, spec.accentColor.copy(alpha = 0.42f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(RoundedCornerShape(9.dp))
-                                            .background(spec.accentColor.copy(alpha = 0.18f)),
-                                        contentAlignment = Alignment.Center
+                        Text(
+                            text = "Paste video link",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "YouTube, TikTok, Facebook, Instagram, Pinterest, or X",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        OutlinedTextField(
+                            value = quickUrl,
+                            onValueChange = {
+                                quickUrl = it
+                                inlineError = null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("quick_link_input"),
+                            placeholder = {
+                                Text(
+                                    text = "https://...",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Rounded.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            trailingIcon = {
+                                if (quickUrl.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            quickUrl = ""
+                                            inlineError = null
+                                        },
+                                        modifier = Modifier.testTag("quick_link_clear_button")
                                     ) {
                                         Icon(
-                                            imageVector = toolIconFor(spec.id),
-                                            contentDescription = spec.shortTitle,
-                                            tint = spec.accentColor,
-                                            modifier = Modifier.size(18.dp)
+                                            imageVector = Icons.Rounded.Clear,
+                                            contentDescription = "Clear link",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    Spacer(Modifier.width(9.dp))
-                                    Text(
-                                        text = spec.shortTitle,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Smart Paste & Auto-Detect Action Card
-            item(span = { GridItemSpan(columns) }) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable {
-                            val clip = MediaSaver.readClipboard(context)
-                            if (clip.isNullOrBlank()) {
-                                Toast.makeText(context, "Copy any video link or phone number first", Toast.LENGTH_SHORT).show()
-                            } else {
-                                val detected = ResponseParser.detectToolFromUrl(clip)
-                                if (detected != null) {
-                                    onSmartPasteDetected(detected, clip)
                                 } else {
-                                    Toast.makeText(context, "Link not recognized — pick a tool below", Toast.LENGTH_SHORT).show()
+                                    IconButton(
+                                        onClick = {
+                                            val clip = MediaSaver.readClipboard(context)
+                                            if (!clip.isNullOrBlank()) {
+                                                quickUrl = clip
+                                                inlineError = null
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("quick_link_paste_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentPaste,
+                                            contentDescription = "Paste from clipboard",
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
-                            }
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = { submitQuickUrl() }),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+                            )
+                        )
+
+                        if (detectedTool != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Detected: ${ApiToolCatalog.getSpec(detectedTool).title}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = EmeraldSuccess
+                            )
+                        } else if (inlineError != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = inlineError.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ErrorRed
+                            )
                         }
-                        .testTag("smart_paste_button"),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Button(
+                            onClick = { submitQuickUrl() },
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-                            contentAlignment = Alignment.Center
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("quick_download_button"),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            )
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AutoFixHigh,
-                                contentDescription = "Smart paste detect",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(21.dp)
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = null,
+                                modifier = Modifier.size(19.dp)
                             )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Smart Link Paste",
+                                text = "Download",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "Auto-detects YouTube, TikTok, FB, IG, X, Pin or Number",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = "Paste from clipboard",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
                     }
                 }
             }
 
-            // Search Field
-            item(span = { GridItemSpan(columns) }) {
-                OutlinedTextField(
-                    value = uiState.searchQuery,
-                    onValueChange = onSearchChange,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("dashboard_search_input"),
-                    placeholder = { Text("Search tools (YouTube, TikTok, FB, Number...)") },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = "Search tools",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    },
-                    trailingIcon = {
-                        if (uiState.searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { onSearchChange("") }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Clear search"
-                                )
+            // 2. Supported Video Platforms (Clean 3x2 native icon grid)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionLabel(text = "Platforms")
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            platformShortcuts.chunked(3).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
+                                ) {
+                                    rowItems.forEach { (spec, shortName) ->
+                                        PlatformShortcutTile(
+                                            spec = spec,
+                                            label = shortName,
+                                            onClick = { onToolClick(spec.id) },
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
                             }
                         }
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-                    )
-                )
+                    }
+                }
             }
 
-            // Category Filter Chips
-            item(span = { GridItemSpan(columns) }) {
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item {
-                        FilterChip(
-                            selected = uiState.selectedCategory == null,
-                            onClick = { onCategorySelect(null) },
-                            label = { Text("All (${ApiToolCatalog.allTools.size})") },
-                            modifier = Modifier.testTag("filter_chip_all"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
-                        )
-                    }
-                    items(ToolCategory.entries.size) { index ->
-                        val cat = ToolCategory.entries[index]
-                        val count = ApiToolCatalog.byCategory(cat).size
-                        FilterChip(
-                            selected = uiState.selectedCategory == cat,
-                            onClick = {
-                                onCategorySelect(if (uiState.selectedCategory == cat) null else cat)
-                            },
-                            label = { Text("${cat.displayName} ($count)") },
-                            modifier = Modifier.testTag("filter_chip_${cat.name.lowercase()}"),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+            // 3. YouTube Utilities (Grouped native list)
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionLabel(text = "YouTube Utilities")
+                    GroupedToolSection(
+                        tools = youtubeUtilities,
+                        onToolClick = { spec -> onToolClick(spec.id) }
+                    )
+                }
+            }
+
+            // 4. Recent Activity (Only appears once user has run something)
+            if (uiState.recentRuns.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionLabel(text = "Recent")
+                        RecentActivityList(
+                            items = uiState.recentRuns.take(5),
+                            onItemClick = { onToolClick(it.toolId) }
                         )
                     }
                 }
             }
 
-            // Section Header
-            item(span = { GridItemSpan(columns) }) {
-                Row(
+            // 5. Quiet native developer credit footer
+            item {
+                Text(
+                    text = "Unique DL  •  Developed by Sajjad Sordar",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = uiState.selectedCategory?.displayName?.plus(" Tools") ?: "All Downloader & Tools",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "${filteredTools.size} ready",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            // Bento Grid of All Tools
-            items(filteredTools, key = { it.id.routeKey }) { spec ->
-                BentoToolCard(
-                    spec = spec,
-                    onClick = { onToolClick(spec.id) }
+                        .padding(top = 4.dp, bottom = 12.dp)
                 )
-            }
-
-            // Clean Developer Footer Card
-            item(span = { GridItemSpan(columns) }) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable(onClick = onOpenDeveloperDialog),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "App Developer: ${AppPreferences.DEVELOPER_NAME}",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "Unique DL • Ad-Free Direct Chrome Downloader",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = "App settings",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-            }
-
-            item(span = { GridItemSpan(columns) }) {
-                Spacer(Modifier.height(8.dp))
             }
         }
     }
 }
 
 @Composable
-private fun UniqueDlHeroHeader(
-    isDarkMode: Boolean,
-    onToggleTheme: () -> Unit,
-    onOpenDeveloperDialog: () -> Unit
+internal fun SectionLabel(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 4.dp)
+    )
+}
+
+@Composable
+internal fun RecentActivityList(
+    items: List<RecentRunItem>,
+    onItemClick: (RecentRunItem) -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, UdlCrimson.copy(alpha = 0.4f))
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .drawBehind {
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(UdlCrimson.copy(alpha = 0.24f), Color.Transparent),
-                            center = Offset(size.width * 0.14f, size.height * 0.25f),
-                            radius = size.width * 0.65f
-                        ),
-                        radius = size.width * 0.65f,
-                        center = Offset(size.width * 0.14f, size.height * 0.25f)
-                    )
-                }
-                .padding(16.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(17.dp),
-                    border = BorderStroke(1.5.dp, UdlCrimson.copy(alpha = 0.7f))
+        Column(modifier = Modifier.fillMaxWidth()) {
+            items.forEachIndexed { index, item ->
+                val spec = ApiToolCatalog.getSpec(item.toolId)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onItemClick(item) }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.unique_dl_logo),
-                        contentDescription = "Unique DL Logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(56.dp)
-                            .clip(RoundedCornerShape(16.dp))
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Unique DL",
-                            style = MaterialTheme.typography.headlineSmall,
+                            text = spec.shortTitle,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
-                        Spacer(Modifier.width(8.dp))
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = UdlCrimson.copy(alpha = 0.18f)
-                        ) {
-                            Text(
-                                text = "CLEAN",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = UdlCrimson,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
-                            )
-                        }
+                        Text(
+                            text = item.inputPreview,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "All-in-One Video & Lookup Suite • By ${AppPreferences.DEVELOPER_NAME}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (item.isSuccess) EmeraldSuccess else ErrorRed)
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    IconButton(
-                        onClick = onToggleTheme,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
-                            .testTag("hero_theme_toggle_btn")
-                    ) {
-                        Icon(
-                            imageVector = if (isDarkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = "Toggle dark or light theme",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
-                    IconButton(
-                        onClick = onOpenDeveloperDialog,
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
-                            .testTag("developer_settings_btn")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = "Developer info and settings",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                if (index < items.lastIndex) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp, end = 16.dp),
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
                 }
             }
         }

@@ -7,6 +7,7 @@ import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URI
 import java.util.Locale
 
 object ResponseParser {
@@ -15,6 +16,33 @@ object ResponseParser {
     private val hrefRegex = Regex("""href\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val imgSrcRegex = Regex("""<img[^>]+src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
     private val videoSrcRegex = Regex("""<(?:video|source)[^>]+src\s*=\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+
+    // Strictly skip only promotional API-author metadata keys (NEVER skip video download URLs!)
+    private val promoKeys = setOf(
+        "developer", "dev", "website", "site", "telegram", "tg",
+        "credit", "credits", "powered_by", "api_owner", "channel_link", "support"
+    )
+
+    // Non-downloadable page/profile links often echoed by downloader APIs
+    private val nonDownloadUrlKeys = setOf(
+        "author_url", "channel_url", "profile_url", "webpage_url", "original_url",
+        "source_url", "permalink", "share_url", "short_url", "page_url", "uploader_url",
+        "avatar", "author_avatar", "profile_pic", "avatar_thumb", "avatar_medium", "avatar_larger"
+    )
+
+    // Noise keys inside nested format objects that shouldn't clutter user-facing details
+    private val technicalNoiseKeys = setOf(
+        "itag", "mime", "mimetype", "mime_type", "width", "height", "fps", "bitrate",
+        "averagebitrate", "contentlength", "approx_duration_ms", "initrange", "indexrange",
+        "lastmodified", "projectiontype", "audiosampleRate", "audiochannels", "loudnessdb",
+        "codec", "vcodec", "acodec", "hasvideo", "hasaudio", "is_audio", "is_video",
+        "success", "status", "ok", "code", "statuscode", "cached", "expires", "expire"
+    )
+
+    fun extractFirstUrl(text: String): String? {
+        val match = urlRegex.find(text) ?: return null
+        return sanitizeUrl(match.value)
+    }
 
     fun extractYouTubeVideoId(input: String): String {
         val trimmed = input.trim()
@@ -45,8 +73,7 @@ object ResponseParser {
             lower.contains("facebook.com") || lower.contains("fb.watch") || lower.contains("fb.com") -> ApiToolId.FACEBOOK_DL
             lower.contains("pinterest.") || lower.contains("pin.it") -> ApiToolId.PINTEREST_DL
             lower.contains("x.com/") || lower.contains("twitter.com/") -> ApiToolId.X_TWITTER_DL
-            lower.contains("youtube.com/shorts") -> ApiToolId.YT_VIDEO_DL
-            lower.contains("youtube.com") || lower.contains("youtu.be") -> ApiToolId.YT_THUMBNAIL
+            lower.contains("youtube.com") || lower.contains("youtu.be") -> ApiToolId.YT_VIDEO_DL
             lower.replace(Regex("[\\s\\-()]"), "").matches(Regex("^\\+?[0-9]{7,15}$")) -> ApiToolId.NUMBER_INFO
             else -> null
         }
@@ -55,7 +82,7 @@ object ResponseParser {
     fun detectSimOperator(rawNumber: String, countryCode: String? = null): String {
         val digits = rawNumber.filter { it.isDigit() }
         val localBd = when {
-            digits.startsWith("8801") && digits.length >= 13 -> digits.substring(2) // 01XXXXXXXXX
+            digits.startsWith("8801") && digits.length >= 13 -> digits.substring(2)
             digits.startsWith("01") && digits.length >= 11 -> digits
             digits.startsWith("1") && digits.length == 10 && countryCode.equals("BD", true) -> "0$digits"
             else -> null
@@ -86,7 +113,6 @@ object ResponseParser {
     ): ToolResponseResult {
         val cleanRaw = rawBody.trim()
 
-        // Dedicated clean parser for Number Info: strips API developer/website/promo telegram credits
         if (toolId == ApiToolId.NUMBER_INFO) {
             return parseNumberInfoResponse(httpStatus, latencyMs, cleanRaw, originalInput)
         }
@@ -101,21 +127,33 @@ object ResponseParser {
         var badgePositive: Boolean? = null
         var heroMetricValue: String? = null
         var heroMetricLabel: String? = null
+        var explicitErrorMessage: String? = null
 
         val jsonCandidates = extractJsonCandidates(cleanRaw)
         for (candidate in jsonCandidates) {
             when (candidate) {
-                is JSONObject -> walkJsonObject(
-                    obj = candidate,
-                    prefix = "",
-                    toolId = toolId,
-                    infoList = infoList,
-                    imageUrls = imageUrls,
-                    mediaLinks = mediaLinks
-                )
+                is JSONObject -> {
+                    val isExplicitFail = (candidate.has("success") && !candidate.optBoolean("success", true)) ||
+                        (candidate.has("status") && candidate.optString("status", "").equals("error", true)) ||
+                        (candidate.has("status") && candidate.optString("status", "").equals("false", true))
+                    if (isExplicitFail) {
+                        explicitErrorMessage = candidate.optString("message", "")
+                            .ifBlank { candidate.optString("error", "") }
+                            .ifBlank { candidate.optString("msg", "") }
+                            .takeIf { it.isNotBlank() }
+                    }
+                    walkJsonObject(
+                        obj = candidate,
+                        prefix = "",
+                        toolId = toolId,
+                        infoList = infoList,
+                        imageUrls = imageUrls,
+                        mediaLinks = mediaLinks
+                    )
+                }
                 is JSONArray -> walkJsonArray(
                     arr = candidate,
-                    prefix = "item",
+                    prefix = "media",
                     toolId = toolId,
                     infoList = infoList,
                     imageUrls = imageUrls,
@@ -127,14 +165,44 @@ object ResponseParser {
         val unescapedRaw = unescapePayload(cleanRaw)
         extractHtmlMedia(unescapedRaw, imageUrls, mediaLinks)
 
-        if (mediaLinks.isEmpty() && imageUrls.isEmpty()) {
+        // Fallback URL scanner in case the API returned plain text or non-standard JSON
+        if (mediaLinks.isEmpty()) {
             urlRegex.findAll(unescapedRaw).forEach { match ->
                 val url = sanitizeUrl(match.value)
-                if (isUsefulMediaUrl(url)) {
-                    classifyUrl(url, "Direct Link", imageUrls, mediaLinks)
+                if (isUsefulMediaUrl(url) && !isOriginalInputUrl(url, originalInput)) {
+                    classifyUrl(url, inferLabelFromUrl(url), imageUrls, mediaLinks, toolId)
                 }
             }
         }
+
+        // Remove the user's own pasted source URL if the API echoed it back in JSON (e.g. "original_url": "...")
+        mediaLinks.keys.removeAll { candidateUrl -> isOriginalInputUrl(candidateUrl, originalInput) }
+
+        // Sort media links so HD / No-Watermark / MP4 videos appear first, Audio next, other links last
+        val sortedLinks = mediaLinks.values.sortedWith(
+            compareBy<MediaLink>(
+                {
+                    when (it.type) {
+                        MediaType.VIDEO -> 0
+                        MediaType.AUDIO -> 1
+                        MediaType.LINK -> 2
+                        MediaType.IMAGE -> 3
+                    }
+                },
+                {
+                    val q = "${it.label} ${it.quality}".lowercase(Locale.US)
+                    when {
+                        q.contains("no watermark") || q.contains("nowm") -> 0
+                        q.contains("4k") || q.contains("2160") -> 1
+                        q.contains("1080") -> 2
+                        q.contains("hd") || q.contains("720") -> 3
+                        q.contains("480") -> 4
+                        q.contains("sd") || q.contains("360") -> 5
+                        else -> 6
+                    }
+                }
+            )
+        ).take(16)
 
         when (toolId) {
             ApiToolId.YT_MONETIZATION -> {
@@ -151,7 +219,7 @@ object ResponseParser {
                         lowerBody.contains("\"is_monetized\":true") -> {
                         badgeStatus = "MONETIZED"
                         badgePositive = true
-                        headline = "Channel / Video Appears Monetized"
+                        headline = "Channel / Video Is Monetized"
                     }
                     monetizedField?.value?.equals("false", ignoreCase = true) == true ||
                         lowerBody.contains("not monetized") ||
@@ -159,14 +227,14 @@ object ResponseParser {
                         lowerBody.contains("\"is_monetized\":false") -> {
                         badgeStatus = "NOT MONETIZED"
                         badgePositive = false
-                        headline = "Monetization Not Detected"
+                        headline = "Not Monetized"
                     }
                     else -> {
                         badgeStatus = if (httpStatus in 200..299) "CHECKED" else "HTTP $httpStatus"
                         badgePositive = httpStatus in 200..299
                         headline = infoList.firstOrNull {
                             it.key.contains("title", true) || it.key.contains("channel", true)
-                        }?.value ?: "Monetization Report Ready"
+                        }?.value ?: "Monetization Report"
                     }
                 }
             }
@@ -193,41 +261,48 @@ object ResponseParser {
                 descriptionText = infoList.firstOrNull {
                     it.key.contains("description", true) || it.key.equals("desc", true)
                 }?.value
-                badgeStatus = if (headline != null || descriptionText != null) "EXTRACTED" else "RESPONSE READY"
+                badgeStatus = if (headline != null || descriptionText != null) "EXTRACTED" else "READY"
                 badgePositive = headline != null || descriptionText != null
             }
 
             ApiToolId.YT_BANNER, ApiToolId.YT_THUMBNAIL -> {
                 headline = infoList.firstOrNull {
                     it.key.contains("title", true) || it.key.contains("channel", true)
-                }?.value ?: if (toolId == ApiToolId.YT_BANNER) "Channel Banner Assets" else "Video Thumbnail Assets"
-                badgeStatus = if (imageUrls.isNotEmpty()) "${imageUrls.size} IMAGE(S)" else "PROCESSED"
+                }?.value ?: if (toolId == ApiToolId.YT_BANNER) "Channel Banner" else "Video Thumbnails"
+                badgeStatus = if (imageUrls.isNotEmpty()) "${imageUrls.size} READY" else "NO IMAGE FOUND"
                 badgePositive = imageUrls.isNotEmpty()
             }
 
             else -> {
                 headline = infoList.firstOrNull {
                     it.key.equals("title", true) ||
-                        it.key.endsWith(".title", true) ||
+                        it.key.endsWith("title", true) ||
+                        it.key.contains("caption", true) ||
                         it.key.contains("author", true) ||
-                        it.key.contains("caption", true)
+                        it.key.contains("channel", true)
                 }?.value
-                val totalLinks = mediaLinks.size + imageUrls.size
+                val downloadableCount = sortedLinks.count { it.type != MediaType.IMAGE }
                 badgeStatus = when {
-                    totalLinks > 0 -> "$totalLinks MEDIA FOUND"
-                    httpStatus in 200..299 -> "RESPONSE OK"
-                    else -> "HTTP $httpStatus"
+                    downloadableCount > 0 -> "$downloadableCount DOWNLOAD READY"
+                    imageUrls.isNotEmpty() -> "${imageUrls.size} MEDIA READY"
+                    explicitErrorMessage != null -> "FAILED"
+                    else -> "NO LINKS FOUND"
                 }
-                badgePositive = totalLinks > 0 || httpStatus in 200..299
+                badgePositive = downloadableCount > 0 || imageUrls.isNotEmpty()
+                if (!badgePositive && explicitErrorMessage != null) {
+                    descriptionText = explicitErrorMessage
+                }
             }
         }
 
-        if (infoList.isEmpty() && imageUrls.isEmpty() && mediaLinks.isEmpty() && descriptionText == null) {
-            val plain = stripHtmlTags(unescapedRaw).take(1200).trim()
+        if (infoList.isEmpty() && imageUrls.isEmpty() && sortedLinks.isEmpty() && descriptionText == null) {
+            val plain = stripHtmlTags(unescapedRaw).take(500).trim()
             if (plain.isNotEmpty()) {
                 descriptionText = plain
             }
         }
+
+        val showRaw = sortedLinks.isEmpty() && imageUrls.isEmpty() && toolId != ApiToolId.NUMBER_INFO
 
         return ToolResponseResult(
             toolId = toolId,
@@ -239,12 +314,15 @@ object ResponseParser {
             badgePositive = badgePositive,
             heroMetricValue = heroMetricValue,
             heroMetricLabel = heroMetricLabel,
-            imageUrls = imageUrls.toList().take(12),
+            imageUrls = imageUrls.toList().take(10),
             imageBytes = null,
-            mediaLinks = mediaLinks.values.toList().take(15),
-            infoFields = infoList.distinctBy { "${it.key}:${it.value}" }.take(24),
-            rawResponse = formatRawForInspector(cleanRaw),
-            showRawInspector = true
+            mediaLinks = sortedLinks,
+            infoFields = infoList
+                .filterNot { it.key.lowercase(Locale.US) in technicalNoiseKeys }
+                .distinctBy { "${it.key}:${it.value}" }
+                .take(12),
+            rawResponse = if (showRaw) formatRawForInspector(cleanRaw) else "",
+            showRawInspector = showRaw
         )
     }
 
@@ -274,7 +352,6 @@ object ResponseParser {
         val whatsappRaw = json?.optCleanString("whatsapp")
         val facebookRaw = json?.optCleanString("facebook")
 
-        // Normalize number to international digits for WhatsApp & Telegram direct checks
         val digitsOnly = number.filter { it.isDigit() }
         val intlDigits = when {
             digitsOnly.startsWith("01") && digitsOnly.length == 11 -> "88$digitsOnly"
@@ -288,7 +365,6 @@ object ResponseParser {
             else -> null
         }
 
-        // Only show requested caller details (never show website, developer, or API author's promo telegram!)
         val fields = mutableListOf<KeyValueInfo>()
         fields.add(KeyValueInfo("Name", name, isHighlighted = true))
         fields.add(KeyValueInfo("SIM Company", simCompany, isHighlighted = true))
@@ -301,14 +377,14 @@ object ResponseParser {
         fields.add(
             KeyValueInfo(
                 key = "WhatsApp",
-                value = whatsappRaw ?: "Tap WhatsApp button below to check",
+                value = whatsappRaw ?: "Check directly via WhatsApp",
                 isHighlighted = whatsappRaw != null
             )
         )
         fields.add(
             KeyValueInfo(
                 key = "Telegram",
-                value = "Tap Telegram button below to check"
+                value = "Check directly via Telegram"
             )
         )
         if (!facebookRaw.isNullOrBlank()) {
@@ -320,10 +396,10 @@ object ResponseParser {
             httpStatus = httpStatus,
             latencyMs = latencyMs,
             headline = name,
-            badgeStatus = if (httpStatus in 200..299) "VERIFIED PROFILE" else "HTTP $httpStatus",
+            badgeStatus = if (httpStatus in 200..299) "FOUND" else "HTTP $httpStatus",
             badgePositive = httpStatus in 200..299,
             heroMetricValue = simCompany,
-            heroMetricLabel = "SIM Operator",
+            heroMetricLabel = "SIM Company",
             imageUrls = emptyList(),
             mediaLinks = emptyList(),
             infoFields = fields,
@@ -360,61 +436,97 @@ object ResponseParser {
         imageUrls: MutableSet<String>,
         mediaLinks: MutableMap<String, MediaLink>
     ) {
+        // First check if this object itself is a single media format descriptor (e.g. {url, quality, ext, size})
+        val directUrlRaw = listOf(
+            "url", "download_url", "downloadUrl", "dlink", "dl", "link", "src",
+            "video_url", "videoUrl", "media_url", "play_url", "hdplay", "play", "wmplay",
+            "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "audio_url"
+        ).firstNotNullOfOrNull { k ->
+            val v = obj.opt(k)
+            if (v is String && looksLikeUrl(v)) k to v else null
+        }
+
+        if (directUrlRaw != null && obj.length() <= 16) {
+            val (matchedKey, rawUrl) = directUrlRaw
+            val cleanUrl = sanitizeUrl(rawUrl)
+            if (isUsefulMediaUrl(cleanUrl)) {
+                val typeHint = obj.optString("type", "")
+                    .ifBlank { obj.optString("mimeType", "") }
+                    .ifBlank { obj.optString("mime", "") }
+                    .ifBlank { obj.optString("ext", "") }
+                    .ifBlank { obj.optString("extension", "") }
+                val isAudioObj = typeHint.contains("audio", true) ||
+                    typeHint.equals("mp3", true) ||
+                    typeHint.equals("m4a", true) ||
+                    obj.optBoolean("is_audio", false) ||
+                    (obj.has("hasVideo") && !obj.optBoolean("hasVideo", true) && obj.optBoolean("hasAudio", false))
+                val quality = obj.optString("qualityLabel", "")
+                    .ifBlank { obj.optString("quality", "") }
+                    .ifBlank { obj.optString("resolution", "") }
+                    .ifBlank { obj.optString("res", "") }
+                    .ifBlank { obj.optString("format", "") }
+                    .ifBlank { obj.optString("ext", "") }
+                    .ifBlank { obj.optString("extension", "") }
+                    .ifBlank { obj.optString("type", "") }
+                val sizeStr = obj.optString("formattedSize", "")
+                    .ifBlank { obj.optString("size", "") }
+                    .ifBlank { obj.optString("filesize", "") }
+                val baseLabel = obj.optString("label", "")
+                    .ifBlank { obj.optString("name", "") }
+                    .ifBlank {
+                        if (isAudioObj) {
+                            if (quality.isNotBlank()) "Audio ($quality)" else "Audio Track"
+                        } else {
+                            friendlyMediaLabel(matchedKey, quality, cleanUrl)
+                        }
+                    }
+                val finalQuality = listOf(quality, sizeStr).filter { it.isNotBlank() }.joinToString(" • ")
+                classifyUrl(cleanUrl, baseLabel, imageUrls, mediaLinks, toolId, explicitQuality = finalQuality)
+            }
+        }
+
         val keys = obj.keys()
         while (keys.hasNext()) {
             val key = keys.next()
             val lowerKey = key.lowercase(Locale.US)
-            if (lowerKey in setOf("developer", "website", "telegram", "credit", "credits", "channel_link", "powered_by", "api_owner")) {
-                continue
-            }
+            if (lowerKey in promoKeys) continue
+
             val value = obj.opt(key) ?: continue
             if (value == JSONObject.NULL) continue
             val fullKey = if (prefix.isEmpty()) key else "$prefix.$key"
 
             when (value) {
                 is JSONObject -> {
-                    val directUrl = value.optString("url", "")
-                        .ifBlank { value.optString("link", "") }
-                        .ifBlank { value.optString("download_url", "") }
-                        .ifBlank { value.optString("src", "") }
-                        .ifBlank { value.optString("hd", "") }
-                        .ifBlank { value.optString("sd", "") }
-                    if (directUrl.startsWith("http", ignoreCase = true) && isUsefulMediaUrl(sanitizeUrl(directUrl))) {
-                        val label = value.optString("quality", "")
-                            .ifBlank { value.optString("resolution", "") }
-                            .ifBlank { value.optString("label", "") }
-                            .ifBlank { value.optString("type", "") }
-                            .ifBlank { formatReadableKey(key) }
-                        classifyUrl(sanitizeUrl(directUrl), label, imageUrls, mediaLinks)
-                    }
                     walkJsonObject(value, fullKey, toolId, infoList, imageUrls, mediaLinks)
                 }
-
                 is JSONArray -> {
                     walkJsonArray(value, fullKey, toolId, infoList, imageUrls, mediaLinks)
                 }
-
                 else -> {
                     val str = value.toString().trim()
                     if (str.isEmpty() || str.equals("null", true)) continue
-                    if (str.contains("lmnx9", true)) continue
                     if (str.contains("<a ", true) || str.contains("<img ", true) || str.contains("<video", true)) {
                         extractHtmlMedia(unescapePayload(str), imageUrls, mediaLinks)
                         val stripped = stripHtmlTags(str).trim()
                         if (stripped.isNotEmpty() && stripped.length < 300) {
                             infoList.add(KeyValueInfo(formatReadableKey(key), stripped))
                         }
-                    } else if (str.startsWith("http://", true) || str.startsWith("https://", true)) {
+                    } else if (looksLikeUrl(str)) {
+                        if (lowerKey in nonDownloadUrlKeys) continue
                         val cleanUrl = sanitizeUrl(str)
                         if (isUsefulMediaUrl(cleanUrl)) {
-                            classifyUrl(cleanUrl, formatReadableKey(key), imageUrls, mediaLinks)
+                            val label = friendlyMediaLabel(key, "", cleanUrl)
+                            classifyUrl(cleanUrl, label, imageUrls, mediaLinks, toolId)
                         }
-                    } else if (str.length <= 4000) {
-                        val highlight = key.contains("sub", true) ||
-                            key.contains("monetiz", true) ||
-                            key.contains("name", true) ||
-                            key.contains("title", true)
-                        infoList.add(KeyValueInfo(formatReadableKey(fullKey), str, highlight))
+                    } else if (str.length <= 4000 && lowerKey !in technicalNoiseKeys) {
+                        // Avoid dumping low-level promo strings like "DARK LMNx9" or "@x_LMNx9"
+                        if (str.equals("DARK LMNx9", true) || str.startsWith("@x_LMNx9", true)) continue
+                        val highlight = lowerKey.contains("sub") ||
+                            lowerKey.contains("monetiz") ||
+                            lowerKey.contains("title") ||
+                            lowerKey.contains("author") ||
+                            lowerKey.contains("channel")
+                        infoList.add(KeyValueInfo(formatReadableKey(key), str, highlight))
                     }
                 }
             }
@@ -432,31 +544,16 @@ object ResponseParser {
         for (i in 0 until minOf(arr.length(), 30)) {
             val item = arr.opt(i) ?: continue
             when (item) {
-                is JSONObject -> {
-                    val directUrl = item.optString("url", "")
-                        .ifBlank { item.optString("download_url", "") }
-                        .ifBlank { item.optString("link", "") }
-                        .ifBlank { item.optString("src", "") }
-                    if (directUrl.startsWith("http", ignoreCase = true) && isUsefulMediaUrl(sanitizeUrl(directUrl))) {
-                        val label = item.optString("quality", "")
-                            .ifBlank { item.optString("resolution", "") }
-                            .ifBlank { item.optString("format", "") }
-                            .ifBlank { item.optString("label", "") }
-                            .ifBlank { "Stream #${i + 1}" }
-                        classifyUrl(sanitizeUrl(directUrl), label, imageUrls, mediaLinks)
-                    }
-                    walkJsonObject(item, prefix, toolId, infoList, imageUrls, mediaLinks)
-                }
-
+                is JSONObject -> walkJsonObject(item, prefix, toolId, infoList, imageUrls, mediaLinks)
                 is JSONArray -> walkJsonArray(item, prefix, toolId, infoList, imageUrls, mediaLinks)
                 else -> {
                     val str = item.toString().trim()
-                    if (str.startsWith("http://", true) || str.startsWith("https://", true)) {
+                    if (looksLikeUrl(str)) {
                         val clean = sanitizeUrl(str)
                         if (isUsefulMediaUrl(clean)) {
-                            classifyUrl(clean, "${formatReadableKey(prefix)} #${i + 1}", imageUrls, mediaLinks)
+                            classifyUrl(clean, friendlyMediaLabel(prefix, "", clean), imageUrls, mediaLinks, toolId)
                         }
-                    } else if (str.isNotEmpty() && str.length < 300 && !str.contains("lmnx9", true)) {
+                    } else if (str.isNotEmpty() && str.length < 300) {
                         infoList.add(KeyValueInfo(formatReadableKey(prefix), str))
                     }
                 }
@@ -471,23 +568,23 @@ object ResponseParser {
     ) {
         imgSrcRegex.findAll(html).forEach { m ->
             val url = sanitizeUrl(m.groupValues[1])
-            if (url.startsWith("http", true) && isUsefulMediaUrl(url)) {
+            if (looksLikeUrl(url) && isUsefulMediaUrl(url)) {
                 imageUrls.add(url)
             }
         }
         videoSrcRegex.findAll(html).forEach { m ->
             val url = sanitizeUrl(m.groupValues[1])
-            if (url.startsWith("http", true)) {
+            if (looksLikeUrl(url) && isUsefulMediaUrl(url)) {
                 mediaLinks.putIfAbsent(
                     url,
-                    MediaLink(label = "Video Stream", url = url, quality = inferQuality(url), type = MediaType.VIDEO)
+                    MediaLink(label = "Video Download", url = url, quality = inferQuality(url).ifBlank { "MP4" }, type = MediaType.VIDEO)
                 )
             }
         }
         hrefRegex.findAll(html).forEach { m ->
             val url = sanitizeUrl(m.groupValues[1])
-            if (url.startsWith("http", true) && isUsefulDownloadHref(url)) {
-                classifyUrl(url, inferLabelFromUrl(url), imageUrls, mediaLinks)
+            if (looksLikeUrl(url) && isUsefulDownloadHref(url)) {
+                classifyUrl(url, inferLabelFromUrl(url), imageUrls, mediaLinks, null)
             }
         }
     }
@@ -496,67 +593,125 @@ object ResponseParser {
         url: String,
         rawLabel: String,
         imageUrls: MutableSet<String>,
-        mediaLinks: MutableMap<String, MediaLink>
+        mediaLinks: MutableMap<String, MediaLink>,
+        toolId: ApiToolId?,
+        explicitQuality: String = ""
     ) {
-        val lower = url.lowercase(Locale.US)
-        val label = rawLabel.ifBlank { inferLabelFromUrl(url) }
-        val quality = inferQuality("$label $url")
+        val lowerUrl = url.lowercase(Locale.US)
+        val lowerLabel = rawLabel.lowercase(Locale.US)
+        val quality = explicitQuality.ifBlank { inferQuality("$rawLabel $url") }
 
-        val isImage = lower.contains(".jpg") || lower.contains(".jpeg") ||
-            lower.contains(".png") || lower.contains(".webp") ||
-            lower.contains("ytimg.com") || lower.contains("ggpht.com") ||
-            lower.contains("googleusercontent.com") ||
-            label.contains("thumb", true) || label.contains("banner", true) ||
-            label.contains("cover", true) || label.contains("avatar", true)
+        val isThumbnailKey = lowerLabel.contains("thumb") || lowerLabel.contains("cover") ||
+            lowerLabel.contains("poster") || lowerLabel.contains("avatar") ||
+            lowerLabel.contains("banner") || lowerLabel.contains("picture") ||
+            lowerLabel.contains("photo") || lowerLabel.contains("origin_cover") ||
+            lowerLabel.contains("dynamic_cover")
 
-        val isAudio = lower.contains(".mp3") || lower.contains(".m4a") ||
-            lower.contains("audio") || label.contains("music", true) || label.contains("audio", true)
+        val isImageExt = lowerUrl.contains(".jpg") || lowerUrl.contains(".jpeg") ||
+            lowerUrl.contains(".png") || lowerUrl.contains(".webp") ||
+            lowerUrl.contains("ytimg.com") || lowerUrl.contains("ggpht.com") ||
+            lowerUrl.contains("googleusercontent.com")
 
-        val isVideo = lower.contains(".mp4") || lower.contains(".webm") ||
-            lower.contains("video") || lower.contains("googlevideo") ||
-            lower.contains("twimg.com") || lower.contains("tiktokcdn") ||
-            lower.contains("fbcdn") || lower.contains("cdninstagram") ||
-            lower.contains("pinimg.com/videos") || lower.contains("download") ||
-            label.contains("hd", true) || label.contains("sd", true) ||
-            label.contains("play", true) || label.contains("video", true)
+        val isAudio = lowerLabel.contains("audio") || lowerLabel.contains("music") ||
+            lowerLabel.contains("mp3") || lowerLabel.contains("m4a") ||
+            lowerUrl.contains(".mp3") || lowerUrl.contains(".m4a") || lowerUrl.contains("mime=audio")
+
+        val isVideoTool = toolId in setOf(
+            ApiToolId.YT_VIDEO_DL, ApiToolId.TIKTOK_DL, ApiToolId.FACEBOOK_DL,
+            ApiToolId.INSTAGRAM_DL, ApiToolId.PINTEREST_DL, ApiToolId.X_TWITTER_DL
+        )
+
+        val isVideo = lowerLabel.contains("video") || lowerLabel.contains("mp4") ||
+            lowerLabel.contains("hd") || lowerLabel.contains("sd") ||
+            lowerLabel.contains("watermark") || lowerLabel.contains("nowm") ||
+            lowerLabel.contains("play") || lowerLabel.contains("720") ||
+            lowerLabel.contains("1080") || lowerLabel.contains("360") ||
+            lowerLabel.contains("480") || lowerLabel.contains("download") ||
+            lowerUrl.contains(".mp4") || lowerUrl.contains(".webm") ||
+            lowerUrl.contains("videoplayback") || lowerUrl.contains("googlevideo") ||
+            lowerUrl.contains("twimg.com") || lowerUrl.contains("tiktokcdn") ||
+            lowerUrl.contains("tiktokv.com") || lowerUrl.contains("fbcdn") ||
+            lowerUrl.contains("cdninstagram") || lowerUrl.contains("pinimg.com/videos")
 
         when {
-            isImage && !isVideo -> {
+            (isThumbnailKey || isImageExt) && !isAudio && (!isVideo || isThumbnailKey) -> {
                 imageUrls.add(url)
-                mediaLinks.putIfAbsent(
-                    url,
-                    MediaLink(label = label, url = url, quality = quality.ifBlank { "Image" }, type = MediaType.IMAGE)
-                )
+                if (!isVideoTool) {
+                    mediaLinks.putIfAbsent(
+                        url,
+                        MediaLink(label = rawLabel.ifBlank { "Image" }, url = url, quality = quality.ifBlank { "HD" }, type = MediaType.IMAGE)
+                    )
+                }
             }
             isAudio -> {
                 mediaLinks.putIfAbsent(
                     url,
-                    MediaLink(label = label, url = url, quality = quality.ifBlank { "Audio" }, type = MediaType.AUDIO)
+                    MediaLink(label = rawLabel.ifBlank { "Audio Track" }, url = url, quality = quality.ifBlank { "MP3" }, type = MediaType.AUDIO)
                 )
             }
-            isVideo -> {
+            isVideo || isVideoTool -> {
                 mediaLinks.putIfAbsent(
                     url,
-                    MediaLink(label = label, url = url, quality = quality.ifBlank { "MP4" }, type = MediaType.VIDEO)
+                    MediaLink(label = rawLabel.ifBlank { "Video Download" }, url = url, quality = quality.ifBlank { "MP4" }, type = MediaType.VIDEO)
                 )
             }
             else -> {
                 mediaLinks.putIfAbsent(
                     url,
-                    MediaLink(label = label, url = url, quality = quality.ifBlank { "Media" }, type = MediaType.LINK)
+                    MediaLink(label = rawLabel.ifBlank { "Download Media" }, url = url, quality = quality.ifBlank { "Direct" }, type = MediaType.LINK)
                 )
             }
         }
     }
 
+    private fun friendlyMediaLabel(key: String, quality: String, url: String): String {
+        val k = key.lowercase(Locale.US)
+        return when {
+            k.contains("hdplay") || k == "hd" || k == "hd_url" || k.contains("video_hd") -> "HD Video"
+            k == "sd" || k == "sd_url" || k.contains("video_sd") -> "SD Video"
+            k.contains("nowm") || k.contains("no_watermark") || k == "play" -> "Video (No Watermark)"
+            k.contains("wmplay") || k.contains("watermark") -> "Video (Watermark)"
+            k.contains("music") || k.contains("audio") || k.contains("mp3") -> "Audio (MP3)"
+            k.contains("thumb") || k.contains("cover") || k.contains("poster") -> "Thumbnail"
+            k.contains("banner") -> "Channel Banner"
+            quality.isNotBlank() -> "Video ($quality)"
+            k in setOf("url", "link", "download", "download_url", "dl", "dlink", "src", "video", "video_url", "mp4") ->
+                inferLabelFromUrl(url)
+            else -> formatReadableKey(key)
+        }
+    }
+
+    private fun looksLikeUrl(value: String): Boolean {
+        val t = value.trim()
+        return t.startsWith("https://", true) || t.startsWith("http://", true) || t.startsWith("//")
+    }
+
+    private fun isOriginalInputUrl(candidate: String, originalInput: String): Boolean {
+        if (originalInput.isBlank()) return false
+        val a = candidate.trim().trimEnd('/')
+        val b = originalInput.trim().trimEnd('/')
+        return a.equals(b, ignoreCase = true)
+    }
+
     private fun isUsefulMediaUrl(url: String): Boolean {
         val lower = url.lowercase(Locale.US)
-        if (!lower.startsWith("http")) return false
+        if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+
+        // Block only the bare homepage of promo sites (NEVER block API proxy download paths!)
+        val uri = runCatching { URI(url) }.getOrNull()
+        val host = uri?.host?.lowercase(Locale.US).orEmpty()
+        val path = uri?.path.orEmpty().trimEnd('/')
+        if (host.endsWith("lmnx9.shop") && path.isEmpty() && uri?.query.isNullOrBlank()) {
+            return false
+        }
+        if (host == "t.me" || host == "telegram.me") {
+            return false
+        }
+
         val blocked = listOf(
             "w3.org", "schema.org", "fonts.googleapis", "fonts.gstatic",
             "googletagmanager", "google-analytics", "doubleclick",
-            ".css", ".js", "favicon", "wp-includes", "wp-content/plugins",
-            "lmnx9.shop", "t.me/x_lmnx9"
+            ".css", ".js", "favicon", "wp-includes", "wp-content/plugins"
         )
         return blocked.none { lower.contains(it) }
     }
@@ -569,25 +724,26 @@ object ResponseParser {
             lower.contains("download") || lower.contains("dl=") ||
             lower.contains("twimg.com") || lower.contains("pinimg.com") ||
             lower.contains("googlevideo") || lower.contains("fbcdn") ||
-            lower.contains("tiktokcdn") || lower.contains("cdninstagram") ||
-            lower.contains("ytimg") || lower.contains("googleusercontent")
+            lower.contains("tiktokcdn") || lower.contains("tiktokv.com") ||
+            lower.contains("cdninstagram") || lower.contains("ytimg") ||
+            lower.contains("googleusercontent")
     }
 
     private fun inferQuality(source: String): String {
         val lower = source.lowercase(Locale.US)
         return when {
-            lower.contains("2160") || lower.contains("4k") -> "4K UHD"
+            lower.contains("2160") || lower.contains("4k") -> "4K"
             lower.contains("1080") -> "1080p HD"
             lower.contains("720") -> "720p HD"
-            lower.contains("480") -> "480p SD"
+            lower.contains("480") -> "480p"
             lower.contains("360") -> "360p"
-            lower.contains("maxres") -> "MaxRes HD"
+            lower.contains("maxres") -> "MaxRes"
             lower.contains("hqdefault") -> "HQ"
             lower.contains("sddefault") -> "SD"
-            lower.contains("nowm") || lower.contains("no_watermark") || lower.contains("no watermark") -> "No Watermark"
+            lower.contains("nowm") || lower.contains("no_watermark") || lower.contains("no watermark") -> "No WM"
             lower.contains("hd") -> "HD"
             lower.contains("sd") -> "SD"
-            lower.contains("mp3") || lower.contains("audio") -> "Audio"
+            lower.contains("mp3") || lower.contains("audio") -> "MP3"
             else -> ""
         }
     }
@@ -598,20 +754,20 @@ object ResponseParser {
             lower.contains("maxres") -> "MaxRes Thumbnail"
             lower.contains("hqdefault") -> "HQ Thumbnail"
             lower.contains("banner") || lower.contains("googleusercontent") -> "Channel Banner"
-            lower.contains(".mp3") || lower.contains("audio") -> "Audio Download"
-            lower.contains(".mp4") || lower.contains("video") -> "Video Download"
-            lower.contains(".jpg") || lower.contains(".png") || lower.contains(".webp") -> "Image Asset"
-            else -> "Download Media"
+            lower.contains(".mp3") || lower.contains(".m4a") || lower.contains("audio") -> "Audio Download"
+            lower.contains(".jpg") || lower.contains(".png") || lower.contains(".webp") -> "Image Download"
+            else -> "Video Download"
         }
     }
 
     private fun sanitizeUrl(url: String): String {
-        return url
+        val cleaned = url
             .replace("\\/", "/")
             .replace("\\u0026", "&")
             .replace("&amp;", "&")
             .trimEnd('"', '\'', ',', ';', ')', ']')
             .trim()
+        return if (cleaned.startsWith("//")) "https:$cleaned" else cleaned
     }
 
     private fun unescapePayload(raw: String): String {
@@ -654,6 +810,6 @@ object ResponseParser {
             trimmed.startsWith("[") -> runCatching { JSONArray(trimmed).toString(2) }.getOrDefault(trimmed)
             else -> trimmed
         }
-        return if (pretty.length > 6000) pretty.take(6000) + "\n… (truncated)" else pretty
+        return if (pretty.length > 4000) pretty.take(4000) + "\n… (truncated)" else pretty
     }
 }
