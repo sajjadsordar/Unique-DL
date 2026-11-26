@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,55 +33,70 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.ApiToolSpec
 
 /**
- * Clean native platform shortcut button (Snaptube/Seal-inspired) with tinted icon container
- * and crisp 1-line label — zero neon glows or colored outlines.
+ * Tactile SaaS Bento platform tile with crisp 1dp hairline border and spring press physics.
  */
 @Composable
 fun PlatformShortcutTile(
     spec: ApiToolSpec,
     label: String,
+    caption: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Column(
+    Surface(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 6.dp)
+            .bounceClick(scaleDown = 0.94f, onClick = onClick)
             .testTag("platform_tile_${spec.id.routeKey}"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f))
     ) {
-        Box(
+        Column(
             modifier = Modifier
-                .size(48.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(spec.accentColor.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
+                .fillMaxWidth()
+                .padding(vertical = 14.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
         ) {
-            Icon(
-                imageVector = toolIconFor(spec.id),
-                contentDescription = spec.title,
-                tint = spec.accentColor,
-                modifier = Modifier.size(24.dp)
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(spec.accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = toolIconFor(spec.id),
+                    contentDescription = spec.title,
+                    tint = spec.accentColor,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(9.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
             )
         }
-        Spacer(modifier = Modifier.height(7.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center
-        )
     }
 }
 
 /**
- * Native grouped settings-style list container holding one or more [GroupedToolRow] items
- * separated by subtle inset hairline dividers.
+ * Clean SaaS grouped list card with subtle 1dp hairline border and inset row dividers.
  */
 @Composable
 fun GroupedToolSection(
@@ -88,31 +104,25 @@ fun GroupedToolSection(
     onToolClick: (ApiToolSpec) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            tools.forEachIndexed { index, spec ->
-                GroupedToolRow(
-                    spec = spec,
-                    onClick = { onToolClick(spec) }
+    SaasCard(modifier = modifier) {
+        tools.forEachIndexed { index, spec ->
+            GroupedToolRow(
+                spec = spec,
+                onClick = { onToolClick(spec) }
+            )
+            if (index < tools.lastIndex) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                    thickness = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
                 )
-                if (index < tools.lastIndex) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 68.dp, end = 16.dp),
-                        thickness = 0.5.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant
-                    )
-                }
             }
         }
     }
 }
 
 /**
- * Single clean list row for a tool inside a grouped native surface.
+ * Crisp SaaS list row inside a grouped card.
  */
 @Composable
 fun GroupedToolRow(
@@ -139,7 +149,7 @@ fun GroupedToolRow(
                 imageVector = toolIconFor(spec.id),
                 contentDescription = spec.title,
                 tint = spec.accentColor,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Spacer(modifier = Modifier.width(14.dp))
@@ -165,7 +175,7 @@ fun GroupedToolRow(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             modifier = Modifier.size(20.dp)
         )
     }

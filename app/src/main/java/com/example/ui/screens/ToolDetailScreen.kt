@@ -1,5 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,8 +34,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -48,6 +54,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -60,6 +69,11 @@ import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
 import com.example.data.network.ResponseParser
+import com.example.ui.components.SaasCard
+import com.example.ui.components.bounceClick
+import com.example.ui.components.toolIconFor
+import com.example.ui.theme.UdlRed
+import com.example.ui.theme.UdlRedDark
 import com.example.util.MediaSaver
 import kotlinx.coroutines.delay
 
@@ -100,8 +114,27 @@ fun ToolDetailScreen(
         ApiToolId.YT_THUMBNAIL, ApiToolId.YT_BANNER
     )
 
+    val videoDownloadTools = remember {
+        setOf(
+            ApiToolId.YT_VIDEO_DL, ApiToolId.TIKTOK_DL, ApiToolId.FACEBOOK_DL,
+            ApiToolId.INSTAGRAM_DL, ApiToolId.PINTEREST_DL, ApiToolId.X_TWITTER_DL
+        )
+    }
+    val mismatchedTool = remember(toolId, inputText) {
+        if (toolId !in videoDownloadTools || inputText.isBlank()) {
+            null
+        } else {
+            val detected = ResponseParser.detectToolFromUrl(inputText)
+            if (detected != null && detected != toolId && detected in videoDownloadTools) {
+                detected
+            } else {
+                null
+            }
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
-        // Native Detail Top Bar
+        // Clean SaaS Detail Header Bar
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.background
@@ -110,7 +143,7 @@ fun ToolDetailScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -123,6 +156,21 @@ fun ToolDetailScreen(
                             tint = MaterialTheme.colorScheme.onBackground
                         )
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(spec.accentColor.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = toolIconFor(toolId),
+                            contentDescription = null,
+                            tint = spec.accentColor,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = spec.title,
                         style = MaterialTheme.typography.titleMedium,
@@ -149,7 +197,7 @@ fun ToolDetailScreen(
                 }
                 HorizontalDivider(
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
                 )
             }
         }
@@ -168,13 +216,8 @@ fun ToolDetailScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Clean Input Card
-                item {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surface
-                    ) {
+                item(key = "input_deck") {
+                    SaasCard(animateSize = true) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -197,7 +240,7 @@ fun ToolDetailScreen(
                                     Text(
                                         text = spec.inputPlaceholder,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
                                     )
                                 },
                                 leadingIcon = {
@@ -235,7 +278,7 @@ fun ToolDetailScreen(
                                     }
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(13.dp),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = if (isPhoneTool) KeyboardType.Phone else KeyboardType.Uri,
                                     imeAction = ImeAction.Go
@@ -254,46 +297,33 @@ fun ToolDetailScreen(
                                 )
                             )
 
-                            val videoDownloadTools = remember {
-                                setOf(
-                                    ApiToolId.YT_VIDEO_DL, ApiToolId.TIKTOK_DL, ApiToolId.FACEBOOK_DL,
-                                    ApiToolId.INSTAGRAM_DL, ApiToolId.PINTEREST_DL, ApiToolId.X_TWITTER_DL
-                                )
-                            }
-                            val mismatchedTool = remember(toolId, inputText) {
-                                if (toolId !in videoDownloadTools || inputText.isBlank()) {
-                                    null
-                                } else {
-                                    val detected = ResponseParser.detectToolFromUrl(inputText)
-                                    if (detected != null && detected != toolId && detected in videoDownloadTools) {
-                                        detected
-                                    } else {
-                                        null
-                                    }
-                                }
-                            }
-
-                            if (mismatchedTool != null) {
-                                val targetSpec = ApiToolCatalog.getSpec(mismatchedTool)
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "Detected ${targetSpec.shortTitle} link",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    TextButton(
-                                        onClick = {
-                                            keyboard?.hide()
-                                            onSwitchTool(mismatchedTool, inputText.trim())
-                                        },
-                                        modifier = Modifier.testTag("switch_detected_tool_button")
+                            AnimatedVisibility(
+                                visible = mismatchedTool != null,
+                                enter = fadeIn() + expandVertically(),
+                                exit = fadeOut() + shrinkVertically()
+                            ) {
+                                if (mismatchedTool != null) {
+                                    val targetSpec = ApiToolCatalog.getSpec(mismatchedTool)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("Switch & Fetch")
+                                        Text(
+                                            text = "Detected ${targetSpec.shortTitle} link",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TextButton(
+                                            onClick = {
+                                                keyboard?.hide()
+                                                onSwitchTool(mismatchedTool, inputText.trim())
+                                            },
+                                            modifier = Modifier.testTag("switch_detected_tool_button")
+                                        ) {
+                                            Text("Switch & Fetch")
+                                        }
                                     }
                                 }
                             }
@@ -307,7 +337,7 @@ fun ToolDetailScreen(
                                         .testTag("tool_extra_param_field"),
                                     label = { Text(spec.extraParamLabel) },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(12.dp),
+                                    shape = RoundedCornerShape(13.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
                                         focusedBorderColor = MaterialTheme.colorScheme.primary,
                                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
@@ -336,57 +366,76 @@ fun ToolDetailScreen(
                                 }
                             }
 
-                            Button(
-                                onClick = {
-                                    keyboard?.hide()
-                                    onExecute()
-                                },
-                                enabled = !isLoading,
+                            // Spring-animated SaaS Action Button
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .height(50.dp)
+                                    .bounceClick(enabled = !isLoading, scaleDown = 0.97f) {
+                                        keyboard?.hide()
+                                        onExecute()
+                                    }
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            colors = listOf(UdlRed, UdlRedDark)
+                                        )
+                                    )
                                     .testTag("tool_execute_button"),
-                                shape = RoundedCornerShape(12.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary
-                                )
+                                contentAlignment = Alignment.Center
                             ) {
-                                if (isLoading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.onPrimary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Fetching...")
-                                } else {
-                                    Icon(
-                                        imageVector = if (isDownloadTool) Icons.Rounded.Download else Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = spec.actionLabel,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center
+                                ) {
+                                    if (isLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp,
+                                            color = Color.White
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "Fetching...",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (isDownloadTool) Icons.Rounded.Download else Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = spec.actionLabel,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // Result Section
                 if (executionState !is ToolExecutionState.Idle) {
-                    item {
-                        ToolResultView(
-                            toolId = toolId,
-                            state = executionState,
-                            accentColor = spec.accentColor,
-                            onRetry = onExecute
-                        )
+                    item(key = "result_section") {
+                        AnimatedContent(
+                            targetState = executionState,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "tool_result_transition"
+                        ) { targetState ->
+                            ToolResultView(
+                                toolId = toolId,
+                                state = targetState,
+                                accentColor = spec.accentColor,
+                                onRetry = onExecute
+                            )
+                        }
                     }
                 }
             }

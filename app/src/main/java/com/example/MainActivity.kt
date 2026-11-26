@@ -4,6 +4,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -125,7 +131,7 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                     Column {
                         HorizontalDivider(
                             thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
                         )
                         NavigationBar(
                             modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars),
@@ -197,7 +203,7 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                         .weight(1f)
                         .fillMaxHeight()
                 ) {
-                    // Persistent native app bar with Unique DL logo & live Bangladesh time/date
+                    // Zero-jank native header bar with isolated ticking BD clock
                     LiveDateTimeBar(
                         isDarkMode = isDarkMode,
                         onToggleTheme = viewModel::toggleDarkMode,
@@ -208,7 +214,13 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                         NavHost(
                             navController = navController,
                             startDestination = TopLevelDestination.DOWNLOAD.route,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.fillMaxSize(),
+                            enterTransition = {
+                                fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                            },
+                            exitTransition = {
+                                fadeOut(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                            }
                         ) {
                             composable(TopLevelDestination.DOWNLOAD.route) {
                                 MasterDashboardScreen(
@@ -240,7 +252,25 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
 
                             composable(
                                 route = ROUTE_TOOL_DETAIL,
-                                arguments = listOf(navArgument("toolKey") { type = NavType.StringType })
+                                arguments = listOf(navArgument("toolKey") { type = NavType.StringType }),
+                                enterTransition = {
+                                    slideInHorizontally(
+                                        initialOffsetX = { fullWidth -> fullWidth / 4 },
+                                        animationSpec = tween(220, easing = FastOutSlowInEasing)
+                                    ) + fadeIn(animationSpec = tween(220))
+                                },
+                                exitTransition = {
+                                    fadeOut(animationSpec = tween(140))
+                                },
+                                popEnterTransition = {
+                                    fadeIn(animationSpec = tween(180))
+                                },
+                                popExitTransition = {
+                                    slideOutHorizontally(
+                                        targetOffsetX = { fullWidth -> fullWidth / 4 },
+                                        animationSpec = tween(200, easing = FastOutSlowInEasing)
+                                    ) + fadeOut(animationSpec = tween(180))
+                                }
                             ) { entry ->
                                 val toolKey = entry.arguments?.getString("toolKey")
                                 val toolId = ApiToolId.fromRouteKey(toolKey)
