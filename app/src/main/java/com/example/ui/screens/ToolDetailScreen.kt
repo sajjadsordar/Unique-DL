@@ -30,8 +30,6 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -52,6 +50,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -67,8 +68,8 @@ import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
 import com.example.data.network.ResponseParser
 import com.example.ui.components.BrandIconBadge
-import com.example.ui.components.SaasCard
 import com.example.ui.theme.UdlRed
+import com.example.ui.theme.UdlRedDark
 import com.example.util.MediaSaver
 import kotlinx.coroutines.delay
 
@@ -89,6 +90,7 @@ fun ToolDetailScreen(
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val spec = remember(toolId) { ApiToolCatalog.getSpec(toolId) }
+    val ctaBrush = remember { Brush.horizontalGradient(listOf(UdlRed, UdlRedDark)) }
 
     var liveAutoRefresh by rememberSaveable(toolId) { mutableStateOf(false) }
 
@@ -129,7 +131,7 @@ fun ToolDetailScreen(
     }
 
     Column(modifier = modifier.fillMaxSize()) {
-        // Crisp Branded Tool Header Bar
+        // Branded Studio Tool Header Bar
         Surface(
             modifier = Modifier.fillMaxWidth(),
             color = MaterialTheme.colorScheme.background
@@ -156,13 +158,13 @@ fun ToolDetailScreen(
                         accentColor = spec.accentColor,
                         sizeDp = 36,
                         iconSizeDp = 19,
-                        cornerDp = 10
+                        cornerDp = 11
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = spec.title,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -185,7 +187,7 @@ fun ToolDetailScreen(
                 }
                 HorizontalDivider(
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
                 )
             }
         }
@@ -205,19 +207,38 @@ fun ToolDetailScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 item(key = "input_deck") {
-                    SaasCard {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .background(spec.accentColor)
+                    val accent = spec.accentColor
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(22.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            Brush.linearGradient(
+                                listOf(
+                                    accent.copy(alpha = 0.45f),
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                                )
+                            )
                         )
-
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .drawBehind {
+                                    drawRect(
+                                        brush = Brush.radialGradient(
+                                            colors = listOf(
+                                                accent.copy(alpha = 0.14f),
+                                                Color.Transparent
+                                            ),
+                                            center = Offset(size.width * 0.9f, 0f),
+                                            radius = size.width * 0.85f
+                                        )
+                                    )
+                                }
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(13.dp)
                         ) {
                             Text(
                                 text = spec.subtitle,
@@ -242,7 +263,7 @@ fun ToolDetailScreen(
                                     Icon(
                                         imageVector = if (isPhoneTool) Icons.Rounded.Phone else Icons.Rounded.Link,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        tint = accent
                                     )
                                 },
                                 trailingIcon = {
@@ -273,7 +294,7 @@ fun ToolDetailScreen(
                                     }
                                 },
                                 singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
+                                shape = RoundedCornerShape(15.dp),
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = if (isPhoneTool) KeyboardType.Phone else KeyboardType.Uri,
                                     imeAction = ImeAction.Go
@@ -285,14 +306,14 @@ fun ToolDetailScreen(
                                     }
                                 ),
                                 colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                    focusedBorderColor = accent,
                                     unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                                     focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                                 )
                             )
 
-                            // Crisp Video / Audio selector for YouTube Downloader
+                            // Sleek Video / Audio segmented switcher for YouTube Downloader
                             if (toolId == ApiToolId.YT_VIDEO_DL) {
                                 val currentMode = if (extraParamText.equals("audio", ignoreCase = true)) "audio" else "video"
                                 Row(
@@ -359,9 +380,9 @@ fun ToolDetailScreen(
                                         .testTag("tool_extra_param_field"),
                                     label = { Text(spec.extraParamLabel) },
                                     singleLine = true,
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(15.dp),
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                        focusedBorderColor = accent,
                                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
                                         focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
@@ -388,47 +409,60 @@ fun ToolDetailScreen(
                                 }
                             }
 
-                            Button(
+                            Surface(
                                 onClick = {
-                                    keyboard?.hide()
-                                    onExecute()
+                                    if (!isLoading) {
+                                        keyboard?.hide()
+                                        onExecute()
+                                    }
                                 },
                                 enabled = !isLoading,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(50.dp)
                                     .testTag("tool_execute_button"),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = UdlRed,
-                                    contentColor = Color.White
-                                ),
-                                elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
+                                shape = RoundedCornerShape(15.dp),
+                                color = Color.Transparent
                             ) {
-                                if (isLoading) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        strokeWidth = 2.dp,
-                                        color = Color.White
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "Fetching...",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (isDownloadTool) Icons.Rounded.Download else Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(19.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = spec.actionLabel,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(ctaBrush),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        if (isLoading) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier.size(18.dp),
+                                                strokeWidth = 2.dp,
+                                                color = Color.White
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = "Fetching...",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = if (isDownloadTool) Icons.Rounded.Download else Icons.Rounded.Search,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(19.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = spec.actionLabel,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -465,7 +499,7 @@ private fun ModeSegmentPill(
         MaterialTheme.colorScheme.surfaceContainerHigh
     }
     val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
     } else {
         MaterialTheme.colorScheme.outlineVariant
     }
@@ -478,9 +512,9 @@ private fun ModeSegmentPill(
     Surface(
         onClick = onClick,
         modifier = modifier
-            .height(42.dp)
+            .height(44.dp)
             .testTag(testTag),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(13.dp),
         color = bgColor,
         border = BorderStroke(1.dp, borderColor)
     ) {
@@ -499,7 +533,7 @@ private fun ModeSegmentPill(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor
             )
         }

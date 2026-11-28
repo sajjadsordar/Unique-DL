@@ -39,8 +39,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.UdlRed
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -48,8 +50,8 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Zero-lag top app bar: uses optimized xxxhdpi brand icon, zero continuous animations,
- * and isolates the 1Hz Bangladesh clock text into [LiveBangladeshClockText].
+ * Refined studio top bar: framed UDL brand emblem, Outfit wordmark,
+ * isolated 1Hz Bangladesh clock pill, and crisp circular icon actions.
  */
 @Composable
 fun LiveDateTimeBar(
@@ -68,7 +70,7 @@ fun LiveDateTimeBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -76,20 +78,27 @@ fun LiveDateTimeBar(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_udl_brand),
-                        contentDescription = "Unique DL Logo",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(13.dp),
+                        border = BorderStroke(1.dp, UdlRed.copy(alpha = 0.35f)),
+                        color = MaterialTheme.colorScheme.surface
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_udl_brand),
+                            contentDescription = "Unique DL Logo",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                        )
+                    }
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Unique DL",
-                            style = MaterialTheme.typography.titleMedium,
+                            style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp,
                             color = MaterialTheme.colorScheme.onBackground,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -118,7 +127,7 @@ fun LiveDateTimeBar(
             }
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
             )
         }
     }
@@ -136,9 +145,9 @@ private fun TopActionChip(
         modifier = Modifier
             .size(40.dp)
             .testTag(testTag),
-        shape = RoundedCornerShape(12.dp),
+        shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
@@ -190,7 +199,7 @@ private fun LiveBangladeshClockText() {
                 .background(EmeraldSuccess)
         )
         Text(
-            text = "$dateText  •  $timeText BD",
+            text = "$dateText • $timeText BD",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

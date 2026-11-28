@@ -1,10 +1,12 @@
 package com.example.data.network
 
 import com.example.data.model.ApiToolId
+import com.example.data.model.KeyValueInfo
 import com.example.data.model.MediaLink
 import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -19,6 +21,8 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -28,16 +32,16 @@ class MasterApiRepository {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .cookieJar(cookieJar)
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(55, TimeUnit.SECONDS)
-        .writeTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(20, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
 
     companion object {
         private const val BROWSER_USER_AGENT =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val DEFAULT_GETFVIDO_TOKEN =
             "06a6d1a813079b04b7fa934badfd752ac4fa57776e9ada6580609dad2436ddfe"
@@ -62,7 +66,7 @@ class MasterApiRepository {
 
         val startTime = System.currentTimeMillis()
         try {
-            // Specialized resilient execution for YouTube Video Downloader
+            // Specialized multi-stage resilient execution for YouTube Video & Audio Downloader
             if (toolId == ApiToolId.YT_VIDEO_DL) {
                 return@withContext executeYouTubeDownload(trimmedInput, extraParam?.trim(), startTime)
             }
@@ -87,56 +91,446 @@ class MasterApiRepository {
         }
     }
 
-    private fun executeYouTubeDownload(
+    /**
+     * 4-stage resilient YouTube Video & Audio download pipeline:
+     * 1. Primary requested API: youtubedownloader.com.in/api.php?action=resolve (multipart + session cookie)
+     * 2. Direct YouTube InnerTube player API (ANDROID_VR & IOS clients) — runs from device IP, fast & zero-key
+     * 3. OceanSaver / Loader.to public resolver (adds HD 720p MP4 with audio & MP3 320kbps)
+     * 4. SnapYT with dynamically scraped fresh WordPress security nonce
+     */
+    private suspend fun executeYouTubeDownload(
         ytUrl: String,
         extraMode: String?,
         startTime: Long
     ): Result<ToolResponseResult> {
         val mode = if (extraMode.equals("audio", ignoreCase = true)) "audio" else "video"
-
-        // 1. Primary call: exact multipart POST to youtubedownloader.com.in/api.php?action=resolve
-        val primaryReq = buildYouTubeResolveRequest(ytUrl, mode)
-        val firstAttempt = executeSingleRequest(ApiToolId.YT_VIDEO_DL, primaryReq, ytUrl, startTime, modeHint = mode)
-        if (!hasNoDownloadableMedia(firstAttempt)) {
-            return firstAttempt
-        }
-
-        // 2. Warm up PHP session cookie on homepage and retry (handles PHPSESSID/cookie-gated resolves)
-        warmUpSession("https://www.youtubedownloader.com.in/")
         val videoId = ResponseParser.extractYouTubeVideoId(ytUrl)
-        val canonicalWatchUrl = if (videoId.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) {
+        val hasValidVideoId = videoId.matches(Regex("^[a-zA-Z0-9_-]{11}$"))
+        val canonicalWatchUrl = if (hasValidVideoId) {
             "https://www.youtube.com/watch?v=$videoId"
         } else {
             ytUrl
         }
-
-        val retryUrl = if (!canonicalWatchUrl.equals(ytUrl, ignoreCase = true)) canonicalWatchUrl else ytUrl
-        val secondReq = buildYouTubeResolveRequest(retryUrl, mode)
-        val secondAttempt = executeSingleRequest(ApiToolId.YT_VIDEO_DL, secondReq, retryUrl, startTime, modeHint = mode)
-        if (!hasNoDownloadableMedia(secondAttempt)) {
-            return secondAttempt
+        val fallbackThumb = if (hasValidVideoId) {
+            "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        } else {
+            null
         }
 
-        // 3. Seamless fallback to snapyt.app if primary YouTube resolve endpoint returned 0 download links
-        val snapReq = buildSnapYtFallbackRequest(ytUrl)
-        val fallbackAttempt = runCatching {
-            executeSingleRequest(ApiToolId.YT_VIDEO_DL, snapReq, ytUrl, startTime, modeHint = mode)
+        // Stage 1A: Primary exact multipart POST to youtubedownloader.com.in/api.php?action=resolve
+        val primaryAttempt = runCatching {
+            val req = buildYouTubeResolveRequest(ytUrl, mode)
+            executeSingleRequest(ApiToolId.YT_VIDEO_DL, req, ytUrl, startTime, modeHint = mode)
         }.getOrNull()
-        if (fallbackAttempt != null && !hasNoDownloadableMedia(fallbackAttempt)) {
-            return fallbackAttempt
+        if (primaryAttempt != null && !hasNoDownloadableMedia(primaryAttempt)) {
+            return ensureYouTubeThumbnail(primaryAttempt, fallbackThumb)
         }
 
-        // 4. Secondary fallback via getfvido.com aio-dl (supports YouTube & already proven reliable)
-        val aioAttempt = runCatching {
-            val freshToken = fetchFreshGetfvidoToken() ?: DEFAULT_GETFVIDO_TOKEN
-            val aioReq = buildFacebookRequest(canonicalWatchUrl, freshToken)
-            executeSingleRequest(ApiToolId.YT_VIDEO_DL, aioReq, canonicalWatchUrl, startTime, modeHint = mode)
+        // Stage 1B: Warm up PHP session cookie on homepage and retry with canonical watch?v= URL
+        val secondaryPrimaryAttempt = runCatching {
+            warmUpSession("https://www.youtubedownloader.com.in/")
+            val req = buildYouTubeResolveRequest(canonicalWatchUrl, mode)
+            executeSingleRequest(ApiToolId.YT_VIDEO_DL, req, canonicalWatchUrl, startTime, modeHint = mode)
         }.getOrNull()
-        if (aioAttempt != null && !hasNoDownloadableMedia(aioAttempt)) {
-            return aioAttempt
+        if (secondaryPrimaryAttempt != null && !hasNoDownloadableMedia(secondaryPrimaryAttempt)) {
+            return ensureYouTubeThumbnail(secondaryPrimaryAttempt, fallbackThumb)
         }
 
-        return if (secondAttempt.isSuccess) secondAttempt else firstAttempt
+        // Stage 2: Direct YouTube InnerTube Player API (ANDROID_VR -> IOS) — instant & device-IP matched
+        var innerTubeResult: ToolResponseResult? = null
+        if (hasValidVideoId) {
+            innerTubeResult = resolveViaYouTubeInnerTube(videoId, mode, startTime)
+        }
+
+        // Check if InnerTube already gave us an HD video (720p+) or if we should enrich with OceanSaver (720p/MP3)
+        val hasHdVideoFromInnerTube = innerTubeResult?.mediaLinks?.any {
+            it.type == MediaType.VIDEO &&
+                (it.quality.contains("720", true) || it.quality.contains("1080", true)) &&
+                !it.label.contains("Video Only", true)
+        } == true
+
+        val shouldQueryOceanSaver = innerTubeResult == null ||
+            (mode == "audio") ||
+            (mode == "video" && !hasHdVideoFromInnerTube)
+
+        // Stage 3: OceanSaver / Loader.to public HD MP4 & MP3 resolver
+        val oceanSaverResult = if (shouldQueryOceanSaver) {
+            resolveViaOceanSaver(canonicalWatchUrl, mode, fallbackThumb, startTime)
+        } else {
+            null
+        }
+
+        if (oceanSaverResult != null && innerTubeResult != null) {
+            val mergedLinks = (oceanSaverResult.mediaLinks + innerTubeResult.mediaLinks)
+                .distinctBy { it.url }
+            val mergedThumbs = (oceanSaverResult.imageUrls + innerTubeResult.imageUrls)
+                .ifEmpty { listOfNotNull(fallbackThumb) }
+                .distinct()
+            return Result.success(
+                innerTubeResult.copy(
+                    headline = innerTubeResult.headline ?: oceanSaverResult.headline,
+                    imageUrls = mergedThumbs,
+                    mediaLinks = mergedLinks,
+                    badgeStatus = "${mergedLinks.size} DOWNLOAD READY",
+                    badgePositive = true,
+                    latencyMs = System.currentTimeMillis() - startTime
+                )
+            )
+        }
+
+        if (oceanSaverResult != null && oceanSaverResult.mediaLinks.isNotEmpty()) {
+            return Result.success(oceanSaverResult)
+        }
+
+        if (innerTubeResult != null && innerTubeResult.mediaLinks.isNotEmpty()) {
+            return Result.success(innerTubeResult)
+        }
+
+        // Stage 4: SnapYT with freshly scraped live WordPress nonce
+        val snapAttempt = runCatching {
+            val liveNonce = fetchFreshSnapYtNonce() ?: "6a6b32605f"
+            val snapReq = buildSnapYtFallbackRequest(canonicalWatchUrl, liveNonce)
+            executeSingleRequest(ApiToolId.YT_VIDEO_DL, snapReq, canonicalWatchUrl, startTime, modeHint = mode)
+        }.getOrNull()
+        if (snapAttempt != null && !hasNoDownloadableMedia(snapAttempt)) {
+            return ensureYouTubeThumbnail(snapAttempt, fallbackThumb)
+        }
+
+        return Result.failure(
+            IOException("Unable to fetch downloadable streams for this YouTube video. Make sure the video is public and try again.")
+        )
+    }
+
+    private fun ensureYouTubeThumbnail(
+        outcome: Result<ToolResponseResult>,
+        fallbackThumb: String?
+    ): Result<ToolResponseResult> {
+        if (fallbackThumb.isNullOrBlank()) return outcome
+        return outcome.map { res ->
+            if (res.imageUrls.isEmpty()) res.copy(imageUrls = listOf(fallbackThumb)) else res
+        }
+    }
+
+    /**
+     * Resolves direct googlevideo.com streams directly via YouTube InnerTube API
+     * using ANDROID_VR and IOS clients (which return direct non-ciphered stream URLs).
+     */
+    private fun resolveViaYouTubeInnerTube(
+        videoId: String,
+        mode: String,
+        startTime: Long
+    ): ToolResponseResult? {
+        val clients = listOf(
+            Triple(
+                "ANDROID_VR",
+                "1.56.21",
+                "com.google.android.apps.youtube.vr.oculus/1.56.21 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip"
+            ),
+            Triple(
+                "IOS",
+                "19.29.1",
+                "com.google.ios.youtube/19.29.1 (iPhone16,2; U; CPU iOS 17_5_1 like Mac OS X;)"
+            )
+        )
+
+        for ((clientName, clientVersion, userAgent) in clients) {
+            val parsed = runCatching {
+                val clientObj = JSONObject().apply {
+                    put("clientName", clientName)
+                    put("clientVersion", clientVersion)
+                    put("hl", "en")
+                    put("gl", "US")
+                    if (clientName == "ANDROID_VR") {
+                        put("deviceMake", "Oculus")
+                        put("deviceModel", "Quest 3")
+                        put("osName", "Android")
+                        put("osVersion", "12L")
+                        put("androidSdkVersion", 32)
+                    } else {
+                        put("deviceMake", "Apple")
+                        put("deviceModel", "iPhone16,2")
+                        put("osName", "iPhone")
+                        put("osVersion", "17.5.1.21F90")
+                    }
+                }
+                val bodyJson = JSONObject().apply {
+                    put("videoId", videoId)
+                    put("contentCheckOk", true)
+                    put("racyCheckOk", true)
+                    put("context", JSONObject().put("client", clientObj))
+                }
+
+                val req = Request.Builder()
+                    .url("https://www.youtube.com/youtubei/v1/player?prettyPrint=false")
+                    .header("User-Agent", userAgent)
+                    .header("Content-Type", "application/json")
+                    .header("Origin", "https://www.youtube.com")
+                    .header("X-YouTube-Client-Name", if (clientName == "ANDROID_VR") "28" else "5")
+                    .header("X-YouTube-Client-Version", clientVersion)
+                    .post(bodyJson.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    val raw = resp.body?.string().orEmpty()
+                    if (raw.isBlank()) return@use null
+                    parseInnerTubePlayerJson(raw, videoId, mode, startTime)
+                }
+            }.getOrNull()
+
+            if (parsed != null && parsed.mediaLinks.isNotEmpty()) {
+                return parsed
+            }
+        }
+        return null
+    }
+
+    private fun parseInnerTubePlayerJson(
+        rawJson: String,
+        videoId: String,
+        mode: String,
+        startTime: Long
+    ): ToolResponseResult? {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        val streamingData = root.optJSONObject("streamingData") ?: return null
+        val videoDetails = root.optJSONObject("videoDetails")
+
+        val title = videoDetails?.optString("title", "")?.takeIf { it.isNotBlank() } ?: "YouTube Video"
+        val author = videoDetails?.optString("author", "")?.takeIf { it.isNotBlank() }
+        val safeFilename = sanitizeFilenameForQuery(title)
+
+        val thumbUrl = run {
+            val thumbs = videoDetails?.optJSONObject("thumbnail")?.optJSONArray("thumbnails")
+            val best = if (thumbs != null && thumbs.length() > 0) {
+                thumbs.optJSONObject(thumbs.length() - 1)?.optString("url", "")
+            } else null
+            best?.takeIf { it.startsWith("http") } ?: "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+        }
+
+        val muxedVideos = mutableListOf<Pair<Int, MediaLink>>()
+        val audioTracks = mutableListOf<Pair<Int, MediaLink>>()
+
+        // 1. Muxed formats (Video + Audio combined — ready to play anywhere)
+        val formats = streamingData.optJSONArray("formats")
+        if (formats != null) {
+            for (i in 0 until formats.length()) {
+                val item = formats.optJSONObject(i) ?: continue
+                val directUrl = item.optString("url", "").trim()
+                if (!directUrl.startsWith("http")) continue
+                val height = item.optInt("height", 0)
+                val qLabel = item.optString("qualityLabel", "").ifBlank {
+                    if (height > 0) "${height}p" else "SD"
+                }
+                val mime = item.optString("mimeType", "").lowercase(Locale.US)
+                val ext = if (mime.contains("webm")) "WebM" else "MP4"
+                val sizeLabel = formatBytes(item.optString("contentLength", "").toLongOrNull())
+                val chromeDlUrl = appendDownloadTitleParam(directUrl, safeFilename)
+
+                val qualityDesc = listOfNotNull(
+                    "$qLabel $ext",
+                    sizeLabel
+                ).joinToString(" • ")
+
+                muxedVideos.add(
+                    height to MediaLink(
+                        label = if (height >= 720) "HD Video ($qLabel)" else "Video ($qLabel)",
+                        url = chromeDlUrl,
+                        quality = qualityDesc,
+                        type = MediaType.VIDEO
+                    )
+                )
+            }
+        }
+
+        // 2. Adaptive audio tracks (High-quality M4A / WebM Audio)
+        val adaptive = streamingData.optJSONArray("adaptiveFormats")
+        if (adaptive != null) {
+            for (i in 0 until adaptive.length()) {
+                val item = adaptive.optJSONObject(i) ?: continue
+                val directUrl = item.optString("url", "").trim()
+                if (!directUrl.startsWith("http")) continue
+                val mime = item.optString("mimeType", "").lowercase(Locale.US)
+                if (!mime.startsWith("audio/")) continue
+
+                val isM4a = mime.contains("mp4") || mime.contains("m4a")
+                val ext = if (isM4a) "M4A" else "WebM"
+                val bitrate = item.optInt("averageBitrate", item.optInt("bitrate", 0))
+                val kbps = if (bitrate > 0) "${bitrate / 1000} kbps" else "HQ"
+                val sizeLabel = formatBytes(item.optString("contentLength", "").toLongOrNull())
+                val chromeDlUrl = appendDownloadTitleParam(directUrl, safeFilename)
+
+                val score = (if (isM4a) 1_000_000 else 0) + bitrate
+                val qualityDesc = listOfNotNull("$ext • $kbps", sizeLabel).joinToString(" • ")
+
+                audioTracks.add(
+                    score to MediaLink(
+                        label = if (isM4a) "Audio ($kbps M4A)" else "Audio ($kbps WebM)",
+                        url = chromeDlUrl,
+                        quality = qualityDesc,
+                        type = MediaType.AUDIO
+                    )
+                )
+            }
+        }
+
+        val sortedVideos = muxedVideos
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .distinctBy { it.label }
+        val sortedAudios = audioTracks
+            .sortedByDescending { it.first }
+            .map { it.second }
+            .distinctBy { it.label }
+            .take(3)
+
+        val finalLinks = if (mode == "audio") {
+            sortedAudios + sortedVideos.take(1)
+        } else {
+            sortedVideos + sortedAudios.take(2)
+        }
+
+        if (finalLinks.isEmpty()) return null
+
+        val info = mutableListOf<KeyValueInfo>()
+        if (!author.isNullOrBlank()) {
+            info.add(KeyValueInfo("Channel", author, isHighlighted = true))
+        }
+
+        return ToolResponseResult(
+            toolId = ApiToolId.YT_VIDEO_DL,
+            httpStatus = 200,
+            latencyMs = System.currentTimeMillis() - startTime,
+            headline = title,
+            badgeStatus = "${finalLinks.size} DOWNLOAD READY",
+            badgePositive = true,
+            imageUrls = listOf(thumbUrl),
+            mediaLinks = finalLinks,
+            infoFields = info,
+            showRawInspector = false
+        )
+    }
+
+    /**
+     * Public HD MP4 / MP3 resolver via OceanSaver (Loader.to backend) — supports 720p HD muxed & MP3.
+     */
+    private suspend fun resolveViaOceanSaver(
+        watchUrl: String,
+        mode: String,
+        fallbackThumb: String?,
+        startTime: Long
+    ): ToolResponseResult? {
+        return runCatching {
+            val fmt = if (mode == "audio") "mp3" else "720"
+            val encoded = URLEncoder.encode(watchUrl, "UTF-8")
+            val initUrl = "https://p.oceansaver.in/ajax/download.php?copyright=0&format=$fmt&url=$encoded&api=dfcb6d76f2f6a9894gjkege8a4ab232222"
+
+            val initReq = Request.Builder()
+                .url(initUrl)
+                .header("User-Agent", BROWSER_USER_AGENT)
+                .header("Accept", "application/json, */*")
+                .get()
+                .build()
+
+            val initBody = client.newCall(initReq).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                resp.body?.string().orEmpty()
+            } ?: return@runCatching null
+
+            val initJson = runCatching { JSONObject(initBody) }.getOrNull() ?: return@runCatching null
+            if (!initJson.optBoolean("success", false)) return@runCatching null
+
+            val jobId = initJson.optString("id", "").trim()
+            val infoObj = initJson.optJSONObject("info")
+            val title = initJson.optString("title", "")
+                .ifBlank { infoObj?.optString("title", "").orEmpty() }
+                .ifBlank { "YouTube Video" }
+            val thumb = infoObj?.optString("image", "")?.takeIf { it.startsWith("http") } ?: fallbackThumb
+
+            if (jobId.isBlank()) return@runCatching null
+
+            // Poll progress up to 10 times (~11 seconds max)
+            var directDownloadUrl: String? = null
+            for (attempt in 0 until 10) {
+                if (attempt > 0) delay(1_100L)
+                val pollReq = Request.Builder()
+                    .url("https://p.oceansaver.in/ajax/progress.php?id=$jobId")
+                    .header("User-Agent", BROWSER_USER_AGENT)
+                    .header("Accept", "application/json, */*")
+                    .get()
+                    .build()
+
+                val pollBody = client.newCall(pollReq).execute().use { resp ->
+                    if (!resp.isSuccessful) return@use null
+                    resp.body?.string().orEmpty()
+                } ?: continue
+
+                val pollJson = runCatching { JSONObject(pollBody) }.getOrNull() ?: continue
+                val dl = pollJson.optString("download_url", "").trim()
+                if (dl.startsWith("http://", true) || dl.startsWith("https://", true)) {
+                    directDownloadUrl = dl
+                    break
+                }
+                val textStatus = pollJson.optString("text", "").lowercase(Locale.US)
+                if (textStatus.contains("error") || textStatus.contains("failed")) {
+                    break
+                }
+            }
+
+            val finalDl = directDownloadUrl ?: return@runCatching null
+            val mediaLink = if (mode == "audio") {
+                MediaLink(
+                    label = "Audio MP3 (High Quality)",
+                    url = finalDl,
+                    quality = "MP3 • 320 kbps",
+                    type = MediaType.AUDIO
+                )
+            } else {
+                MediaLink(
+                    label = "HD Video (720p MP4)",
+                    url = finalDl,
+                    quality = "720p HD • MP4",
+                    type = MediaType.VIDEO
+                )
+            }
+
+            ToolResponseResult(
+                toolId = ApiToolId.YT_VIDEO_DL,
+                httpStatus = 200,
+                latencyMs = System.currentTimeMillis() - startTime,
+                headline = title,
+                badgeStatus = "1 DOWNLOAD READY",
+                badgePositive = true,
+                imageUrls = listOfNotNull(thumb),
+                mediaLinks = listOf(mediaLink),
+                showRawInspector = false
+            )
+        }.getOrNull()
+    }
+
+    private fun appendDownloadTitleParam(url: String, safeFilename: String): String {
+        if (safeFilename.isBlank() || url.contains("title=", ignoreCase = true)) return url
+        val separator = if (url.contains("?")) "&" else "?"
+        val encoded = runCatching { URLEncoder.encode(safeFilename, "UTF-8") }.getOrDefault(safeFilename)
+        return "$url${separator}title=$encoded"
+    }
+
+    private fun sanitizeFilenameForQuery(title: String): String {
+        return title
+            .replace(Regex("[^a-zA-Z0-9\\s_-]"), "")
+            .replace(Regex("\\s+"), "_")
+            .trim('_')
+            .take(55)
+            .ifBlank { "UniqueDL_Video" }
+    }
+
+    private fun formatBytes(bytes: Long?): String? {
+        if (bytes == null || bytes <= 0L) return null
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1.0) {
+            String.format(Locale.US, "%.1f MB", mb)
+        } else {
+            String.format(Locale.US, "%d KB", (bytes / 1024L).coerceAtLeast(1L))
+        }
     }
 
     private fun warmUpSession(url: String) {
@@ -145,6 +539,7 @@ class MasterApiRepository {
                 .url(url)
                 .header("User-Agent", BROWSER_USER_AGENT)
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
                 .get()
                 .build()
             client.newCall(req).execute().use { it.body?.close() }
@@ -160,19 +555,43 @@ class MasterApiRepository {
         return Request.Builder()
             .url("https://www.youtubedownloader.com.in/api.php?action=resolve")
             .header("User-Agent", BROWSER_USER_AGENT)
-            .header("Accept", "application/json, text/plain, */*")
+            .header("Accept", "*/*")
+            .header("Accept-Language", "en-US,en;q=0.9")
             .header("Origin", "https://www.youtubedownloader.com.in")
             .header("Referer", "https://www.youtubedownloader.com.in/")
-            .header("X-Requested-With", "XMLHttpRequest")
+            .header("Sec-Fetch-Dest", "empty")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Site", "same-origin")
             .post(multipart)
             .build()
     }
 
-    private fun buildSnapYtFallbackRequest(inputUrl: String): Request {
+    private fun fetchFreshSnapYtNonce(): String? {
+        return runCatching {
+            val req = Request.Builder()
+                .url("https://www.snapyt.app/")
+                .header("User-Agent", BROWSER_USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml,*/*")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val html = resp.body?.string().orEmpty()
+                val patterns = listOf(
+                    Regex("""["']security["']\s*[:=]\s*["']([a-zA-Z0-9_-]{8,32})["']"""),
+                    Regex("""["']nonce["']\s*[:=]\s*["']([a-zA-Z0-9_-]{8,32})["']"""),
+                    Regex("""name=["']security["'][^>]*value=["']([a-zA-Z0-9_-]{8,32})["']""")
+                )
+                patterns.firstNotNullOfOrNull { p -> p.find(html)?.groupValues?.getOrNull(1) }
+            }
+        }.getOrNull()
+    }
+
+    private fun buildSnapYtFallbackRequest(inputUrl: String, nonce: String): Request {
         val formBody = FormBody.Builder()
             .add("action", "process_video_url")
             .add("video_url", inputUrl)
-            .add("security", "6a6b32605f")
+            .add("security", nonce)
             .build()
         return Request.Builder()
             .url("https://www.snapyt.app/wp-admin/admin-ajax.php")

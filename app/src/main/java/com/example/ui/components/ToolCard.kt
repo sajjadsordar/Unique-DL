@@ -26,27 +26,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.model.ApiToolId
 import com.example.data.model.ApiToolSpec
 
 /**
- * Authentic brand icon badge (solid vibrant brand fill + crisp white symbol)
- * for instant visual recognition and flagship consumer app polish.
+ * Authentic brand icon badge (vibrant brand gradient fill + crisp symbol)
+ * for instant visual recognition and flagship consumer polish.
  */
 @Composable
 fun BrandIconBadge(
     toolId: ApiToolId,
     accentColor: Color,
-    sizeDp: Int = 46,
-    iconSizeDp: Int = 23,
-    cornerDp: Int = 14,
+    sizeDp: Int = 44,
+    iconSizeDp: Int = 22,
+    cornerDp: Int = 13,
     modifier: Modifier = Modifier
 ) {
     val bgBrush = remember(toolId, accentColor) {
@@ -55,20 +56,20 @@ fun BrandIconBadge(
                 listOf(Color(0xFFF58529), Color(0xFFDD2A7B), Color(0xFF8134AF))
             )
             ApiToolId.TIKTOK_DL -> Brush.linearGradient(
-                listOf(Color(0xFF0F172A), Color(0xFF1E293B))
+                listOf(Color(0xFF101828), Color(0xFF1E293B))
             )
             ApiToolId.FACEBOOK_DL -> Brush.linearGradient(
-                listOf(Color(0xFF1877F2), Color(0xFF0D5BD9))
+                listOf(Color(0xFF2585FF), Color(0xFF1360D1))
             )
             ApiToolId.YT_VIDEO_DL, ApiToolId.YT_THUMBNAIL, ApiToolId.YT_BANNER,
             ApiToolId.YT_LIVE_SUBS, ApiToolId.YT_MONETIZATION, ApiToolId.YT_TITLE_DESC -> Brush.linearGradient(
-                listOf(Color(0xFFFF1A1A), Color(0xFFCC0000))
+                listOf(Color(0xFFFF2626), Color(0xFFCC0000))
             )
             ApiToolId.PINTEREST_DL -> Brush.linearGradient(
-                listOf(Color(0xFFE60023), Color(0xFFB8001C))
+                listOf(Color(0xFFEF1A3B), Color(0xFFB8001C))
             )
             ApiToolId.X_TWITTER_DL -> Brush.linearGradient(
-                listOf(Color(0xFF1E293B), Color(0xFF0F172A))
+                listOf(Color(0xFF1F2937), Color(0xFF0F172A))
             )
             ApiToolId.NUMBER_INFO -> Brush.linearGradient(
                 listOf(Color(0xFF10B981), Color(0xFF059669))
@@ -94,7 +95,8 @@ fun BrandIconBadge(
 }
 
 /**
- * Clean, snappy platform card with crisp brand badge and native Material ripple (zero lag).
+ * Spacious 2-column Bento platform card with subtle GPU brand glow,
+ * vibrant icon badge, clear label, and format caption (zero lag).
  */
 @Composable
 fun PlatformShortcutTile(
@@ -104,52 +106,66 @@ fun PlatformShortcutTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val glowColor = spec.accentColor
     Surface(
         onClick = onClick,
         modifier = modifier.testTag("platform_tile_${spec.id.routeKey}"),
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 15.dp, horizontal = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .drawBehind {
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                glowColor.copy(alpha = 0.13f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.14f, size.height * 0.5f),
+                            radius = size.width * 0.65f
+                        )
+                    )
+                }
+                .padding(horizontal = 13.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
             BrandIconBadge(
                 toolId = spec.id,
                 accentColor = spec.accentColor,
-                sizeDp = 48,
-                iconSizeDp = 24,
-                cornerDp = 15
+                sizeDp = 42,
+                iconSizeDp = 21,
+                cornerDp = 12
             )
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = caption,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            Spacer(modifier = Modifier.width(11.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = caption,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
 
 /**
- * Clean grouped list section with hairline container and inset dividers.
+ * Clean grouped studio list card with hairline border and inset dividers.
  */
 @Composable
 fun GroupedToolSection(
@@ -165,7 +181,7 @@ fun GroupedToolSection(
             )
             if (index < tools.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                    modifier = Modifier.padding(start = 70.dp, end = 16.dp),
                     thickness = 0.5.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                 )
@@ -175,7 +191,7 @@ fun GroupedToolSection(
 }
 
 /**
- * Clean native list row with vibrant brand icon badge.
+ * Clean studio tool row with vibrant brand icon badge and native ripple.
  */
 @Composable
 fun GroupedToolRow(
@@ -196,7 +212,7 @@ fun GroupedToolRow(
             accentColor = spec.accentColor,
             sizeDp = 40,
             iconSizeDp = 20,
-            cornerDp = 11
+            cornerDp = 12
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {

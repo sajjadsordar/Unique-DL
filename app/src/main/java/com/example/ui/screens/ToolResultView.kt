@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,6 +50,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -109,7 +112,7 @@ fun ToolResultView(
                         Text(
                             text = "Could not complete request",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                     }
@@ -120,7 +123,7 @@ fun ToolResultView(
                     )
                     OutlinedButton(
                         onClick = onRetry,
-                        shape = RoundedCornerShape(11.dp),
+                        shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.testTag("result_retry_button")
                     ) {
                         Text("Try Again")
@@ -199,7 +202,7 @@ private fun SaasLoadingSkeleton(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            ShimmerBox(modifier = Modifier.size(38.dp), shape = RoundedCornerShape(10.dp))
+                            ShimmerBox(modifier = Modifier.size(40.dp), shape = RoundedCornerShape(11.dp))
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(
                                 modifier = Modifier.weight(1f),
@@ -208,7 +211,7 @@ private fun SaasLoadingSkeleton(
                                 ShimmerBox(modifier = Modifier.fillMaxWidth(0.6f).height(14.dp))
                                 ShimmerBox(modifier = Modifier.fillMaxWidth(0.35f).height(12.dp))
                             }
-                            ShimmerBox(modifier = Modifier.width(74.dp).height(34.dp), shape = RoundedCornerShape(10.dp))
+                            ShimmerBox(modifier = Modifier.width(78.dp).height(36.dp), shape = RoundedCornerShape(10.dp))
                         }
                     }
                 }
@@ -227,6 +230,15 @@ private fun VideoDownloadResultCard(
     val downloadableLinks = remember(result.mediaLinks) {
         result.mediaLinks.filter { it.type != MediaType.IMAGE }
     }
+    val scrimBrush = remember {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.Black.copy(alpha = 0.25f),
+                Color.Black.copy(alpha = 0.85f)
+            )
+        )
+    }
 
     Column(
         modifier = modifier
@@ -234,43 +246,105 @@ private fun VideoDownloadResultCard(
             .testTag("video_download_result"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (!previewImage.isNullOrBlank() || !result.headline.isNullOrBlank()) {
-            SaasCard {
-                if (!previewImage.isNullOrBlank()) {
+        if (!previewImage.isNullOrBlank()) {
+            SaasCard(cornerRadius = 20.dp) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                ) {
                     AsyncImage(
                         model = previewImage,
                         contentDescription = result.headline ?: "Video preview",
                         contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .fillMaxSize()
+                            .background(scrimBrush)
                     )
+                    if (downloadableLinks.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(12.dp),
+                            shape = RoundedCornerShape(99.dp),
+                            color = Color.Black.copy(alpha = 0.65f),
+                            border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.6f))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(EmeraldSuccess)
+                                )
+                                Text(
+                                    text = "${downloadableLinks.size} READY",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                    if (!result.headline.isNullOrBlank()) {
+                        Text(
+                            text = result.headline,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(14.dp)
+                        )
+                    }
                 }
-                if (!result.headline.isNullOrBlank()) {
-                    Text(
-                        text = result.headline,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(16.dp)
-                    )
-                }
+            }
+        } else if (!result.headline.isNullOrBlank()) {
+            SaasCard {
+                Text(
+                    text = result.headline,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(16.dp)
+                )
             }
         }
 
         if (downloadableLinks.isNotEmpty()) {
-            SaasCard {
-                Text(
-                    text = "Available Downloads (${downloadableLinks.size})",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp)
-                )
+            SaasCard(cornerRadius = 20.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Available Formats",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Opens in Chrome",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldSuccess
+                    )
+                }
 
                 downloadableLinks.forEachIndexed { index, media ->
                     DownloadOptionRow(
@@ -282,17 +356,11 @@ private fun VideoDownloadResultCard(
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
                         )
                     }
                 }
-
-                Text(
-                    text = "Downloads open directly in Google Chrome.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp)
-                )
+                Spacer(modifier = Modifier.height(6.dp))
             }
         } else if (result.imageUrls.isNotEmpty()) {
             ImageDownloadResultCard(result = result)
@@ -332,10 +400,9 @@ private fun DownloadOptionRow(
     onDownload: () -> Unit,
     onCopy: () -> Unit
 ) {
-    val icon = when (media.type) {
-        MediaType.AUDIO -> Icons.Rounded.MusicNote
-        else -> Icons.Rounded.Movie
-    }
+    val isAudio = media.type == MediaType.AUDIO
+    val icon = if (isAudio) Icons.Rounded.MusicNote else Icons.Rounded.Movie
+    val iconAccent = if (isAudio) Color(0xFF8B5CF6) else UdlRed
 
     Row(
         modifier = Modifier
@@ -345,15 +412,15 @@ private fun DownloadOptionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                .size(40.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(iconAccent.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = iconAccent,
                 modifier = Modifier.size(20.dp)
             )
         }
@@ -368,9 +435,10 @@ private fun DownloadOptionRow(
                 overflow = TextOverflow.Ellipsis
             )
             if (media.quality.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = media.quality,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -388,10 +456,10 @@ private fun DownloadOptionRow(
                 modifier = Modifier.size(18.dp)
             )
         }
-        Spacer(modifier = Modifier.width(4.dp))
+        Spacer(modifier = Modifier.width(2.dp))
         Button(
             onClick = onDownload,
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(11.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = UdlRed,
@@ -411,7 +479,7 @@ private fun DownloadOptionRow(
             Text(
                 text = "Save",
                 style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Bold
             )
         }
     }
@@ -441,7 +509,7 @@ private fun ImageDownloadResultCard(
             }
         } else {
             result.imageUrls.forEachIndexed { idx, url ->
-                SaasCard {
+                SaasCard(cornerRadius = 20.dp) {
                     AsyncImage(
                         model = url,
                         contentDescription = "Image ${idx + 1}",
@@ -449,7 +517,7 @@ private fun ImageDownloadResultCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                     )
                     Row(
@@ -465,7 +533,7 @@ private fun ImageDownloadResultCard(
                                 .weight(1f)
                                 .height(44.dp)
                                 .testTag("download_image_chrome_$idx"),
-                            shape = RoundedCornerShape(11.dp),
+                            shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = UdlRed,
                                 contentColor = Color.White
@@ -481,7 +549,7 @@ private fun ImageDownloadResultCard(
                             Text(
                                 text = "Download in Chrome",
                                 style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             )
                         }
                         IconButton(
@@ -509,7 +577,7 @@ private fun LiveSubsResultCard(
     result: ToolResponseResult,
     modifier: Modifier = Modifier
 ) {
-    SaasCard(modifier = modifier.testTag("live_subs_result")) {
+    SaasCard(modifier = modifier.testTag("live_subs_result"), cornerRadius = 20.dp) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -553,7 +621,7 @@ private fun MonetizationResultCard(
             .testTag("monetization_result"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SaasCard {
+        SaasCard(cornerRadius = 20.dp) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -606,7 +674,7 @@ private fun TitleDescResultCard(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (!result.headline.isNullOrBlank()) {
-            SaasCard {
+            SaasCard(cornerRadius = 20.dp) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -646,7 +714,7 @@ private fun TitleDescResultCard(
         }
 
         if (!result.descriptionText.isNullOrBlank()) {
-            SaasCard {
+            SaasCard(cornerRadius = 20.dp) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -725,7 +793,7 @@ private fun NumberInfoResultCard(
             .testTag("number_info_result"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SaasCard {
+        SaasCard(cornerRadius = 20.dp) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -760,11 +828,11 @@ private fun NumberInfoResultCard(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(99.dp),
                     color = AccentNumberInfo.copy(alpha = 0.14f)
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -878,7 +946,7 @@ private fun InfoKeyValueCard(
     fields: List<KeyValueInfo>,
     modifier: Modifier = Modifier
 ) {
-    SaasCard(modifier = modifier) {
+    SaasCard(modifier = modifier, cornerRadius = 20.dp) {
         fields.forEachIndexed { index, item ->
             Row(
                 modifier = Modifier

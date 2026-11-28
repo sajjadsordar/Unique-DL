@@ -469,8 +469,10 @@ object ResponseParser {
             .ifBlank { dataObj.optString("key", "") }
             .ifBlank { dataObj.optString("job_id", "") }
 
-        val formatArrays = listOf("formats", "qualities", "streams", "videos", "audios", "options", "items")
-            .mapNotNull { key -> dataObj.optJSONArray(key) ?: rootObj.optJSONArray(key) }
+        val formatArrays = listOf(
+            "formats", "video_formats", "audio_formats", "qualities",
+            "streams", "videos", "audios", "options", "items", "links", "downloads"
+        ).mapNotNull { key -> dataObj.optJSONArray(key) ?: rootObj.optJSONArray(key) }
 
         for (arr in formatArrays) {
             for (i in 0 until minOf(arr.length(), 12)) {
@@ -522,20 +524,21 @@ object ResponseParser {
         imageUrls: MutableSet<String>,
         mediaLinks: MutableMap<String, MediaLink>
     ) {
-        // First check if this object itself is a single media format descriptor (e.g. {url, quality, ext, size})
+        // Prioritize explicit download/stream URL keys before generic "url" so echoed source links never shadow real download URLs
         val directUrlKeys = listOf(
-            "url", "download_url", "downloadUrl", "direct_url", "directUrl", "proxy_url", "proxyUrl",
-            "dlink", "dl", "dl_url", "dlUrl", "download", "download_link", "downloadLink",
-            "link", "href", "src", "video_url", "videoUrl", "media_url", "stream_url", "stream",
-            "file_url", "fileUrl", "file", "path", "play_url", "hdplay", "play", "wmplay",
-            "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "audio_url", "video", "audio"
+            "download_url", "downloadUrl", "direct_url", "directUrl", "proxy_url", "proxyUrl",
+            "dlink", "dl_url", "dlUrl", "dl", "download_link", "downloadLink", "download",
+            "video_url", "videoUrl", "audio_url", "audioUrl", "media_url", "stream_url", "stream",
+            "file_url", "fileUrl", "hdplay", "play_url", "play", "wmplay",
+            "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "href", "src", "link", "file", "path",
+            "video", "audio", "url"
         )
         val directUrlRaw = directUrlKeys.firstNotNullOfOrNull { k ->
             val v = obj.opt(k)
             if (v is String && looksLikeUrlOrRelativeDownload(v, k)) k to v else null
         }
 
-        if (directUrlRaw != null && obj.length() <= 18) {
+        if (directUrlRaw != null) {
             val (matchedKey, rawUrl) = directUrlRaw
             val cleanUrl = sanitizeUrl(rawUrl, baseUrl)
             if (isUsefulMediaUrl(cleanUrl)) {
@@ -791,9 +794,11 @@ object ResponseParser {
         return t.startsWith("/") || t.startsWith("./") || t.startsWith("?") ||
             lowerVal.contains(".php") || lowerVal.contains(".mp4") ||
             lowerVal.contains(".mp3") || lowerVal.contains(".m4a") || lowerVal.contains(".webm") ||
+            lowerVal.contains("/") ||
             lowerVal.startsWith("download") || lowerVal.startsWith("stream") ||
-            lowerVal.startsWith("media") || lowerVal.startsWith("files/") ||
-            lowerVal.startsWith("proxy") || lowerVal.startsWith("get")
+            lowerVal.startsWith("dl") || lowerVal.startsWith("media") ||
+            lowerVal.startsWith("files") || lowerVal.startsWith("proxy") ||
+            lowerVal.startsWith("get")
     }
 
     private fun isOriginalInputUrl(candidate: String, originalInput: String): Boolean {

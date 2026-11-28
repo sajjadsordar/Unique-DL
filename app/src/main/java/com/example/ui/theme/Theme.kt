@@ -28,6 +28,7 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = NeutralTextSecondaryDark,
     surfaceContainerLow = MatteSurfaceDark,
     surfaceContainer = MatteSurfaceElevatedDark,
+    surfaceContainerHigh = Color(0xFF1C202C),
     outline = MatteDividerDark,
     outlineVariant = MatteDividerDark,
     error = ErrorRed,
@@ -55,6 +56,7 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = NeutralTextSecondaryLight,
     surfaceContainerLow = PaperSurfaceLight,
     surfaceContainer = PaperSurfaceElevatedLight,
+    surfaceContainerHigh = Color(0xFFE9EDF5),
     outline = PaperDividerLight,
     outlineVariant = PaperDividerLight,
     error = Color(0xFFDC2626),
@@ -66,8 +68,8 @@ private val LightColorScheme = lightColorScheme(
 val StudioShapes = Shapes(
     small = RoundedCornerShape(10.dp),
     medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(18.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    large = RoundedCornerShape(20.dp),
+    extraLarge = RoundedCornerShape(26.dp)
 )
 
 @Composable
