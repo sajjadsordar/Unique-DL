@@ -85,7 +85,14 @@ data class ToolResponseResult(
     val infoFields: List<KeyValueInfo> = emptyList(),
     val rawResponse: String = "",
     val showRawInspector: Boolean = false,
-    val resolvedPhoneNumber: String? = null
+    val resolvedPhoneNumber: String? = null,
+    val authorName: String? = null,
+    val captionText: String? = null,
+    val likesCount: String? = null,
+    val commentsCount: String? = null,
+    val sharesCount: String? = null,
+    val viewsCount: String? = null,
+    val durationText: String? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -105,7 +112,14 @@ data class ToolResponseResult(
             infoFields == other.infoFields &&
             rawResponse == other.rawResponse &&
             showRawInspector == other.showRawInspector &&
-            resolvedPhoneNumber == other.resolvedPhoneNumber
+            resolvedPhoneNumber == other.resolvedPhoneNumber &&
+            authorName == other.authorName &&
+            captionText == other.captionText &&
+            likesCount == other.likesCount &&
+            commentsCount == other.commentsCount &&
+            sharesCount == other.sharesCount &&
+            viewsCount == other.viewsCount &&
+            durationText == other.durationText
     }
 
     override fun hashCode(): Int {
@@ -113,6 +127,9 @@ data class ToolResponseResult(
         result = 31 * result + httpStatus
         result = 31 * result + latencyMs.hashCode()
         result = 31 * result + (headline?.hashCode() ?: 0)
+        result = 31 * result + (likesCount?.hashCode() ?: 0)
+        result = 31 * result + (commentsCount?.hashCode() ?: 0)
+        result = 31 * result + (sharesCount?.hashCode() ?: 0)
         result = 31 * result + rawResponse.hashCode()
         result = 31 * result + (imageBytes?.contentHashCode() ?: 0)
         result = 31 * result + showRawInspector.hashCode()

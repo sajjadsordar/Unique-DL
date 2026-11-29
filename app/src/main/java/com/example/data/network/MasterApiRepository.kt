@@ -72,18 +72,7 @@ class MasterApiRepository {
             }
 
             val initialRequest = buildRequest(toolId, trimmedInput, extraParam?.trim())
-            val firstOutcome = executeSingleRequest(toolId, initialRequest, trimmedInput, startTime)
-
-            // For getfvido.com (WordPress aio-dl): auto-refresh page CSRF token + session cookie if needed
-            if (toolId == ApiToolId.FACEBOOK_DL && hasNoDownloadableMedia(firstOutcome)) {
-                val freshToken = fetchFreshGetfvidoToken()
-                if (!freshToken.isNullOrBlank()) {
-                    val retryRequest = buildFacebookRequest(trimmedInput, freshToken)
-                    return@withContext executeSingleRequest(toolId, retryRequest, trimmedInput, startTime)
-                }
-            }
-
-            firstOutcome
+            executeSingleRequest(toolId, initialRequest, trimmedInput, startTime)
         } catch (e: Exception) {
             Result.failure(
                 IOException(e.localizedMessage ?: "Network error. Check your internet connection.", e)
@@ -297,6 +286,9 @@ class MasterApiRepository {
 
         val title = videoDetails?.optString("title", "")?.takeIf { it.isNotBlank() } ?: "YouTube Video"
         val author = videoDetails?.optString("author", "")?.takeIf { it.isNotBlank() }
+        val shortDesc = videoDetails?.optString("shortDescription", "")?.trim()?.takeIf { it.isNotBlank() }
+        val viewCountRaw = videoDetails?.optString("viewCount", "")?.takeIf { it.isNotBlank() }
+        val lengthSecRaw = videoDetails?.optString("lengthSeconds", "")?.toLongOrNull()
         val safeFilename = sanitizeFilenameForQuery(title)
 
         val thumbUrl = run {
@@ -406,7 +398,11 @@ class MasterApiRepository {
             imageUrls = listOf(thumbUrl),
             mediaLinks = finalLinks,
             infoFields = info,
-            showRawInspector = false
+            showRawInspector = false,
+            authorName = author,
+            captionText = shortDesc?.take(600),
+            viewsCount = ResponseParser.formatMetricCount(viewCountRaw),
+            durationText = ResponseParser.formatDurationSeconds(lengthSecRaw)
         )
     }
 
@@ -741,19 +737,30 @@ class MasterApiRepository {
                 buildYouTubeResolveRequest(input, mode)
             }
 
-            // TikTok Video Download API (tiksnap.es — JSON)
+            // TikTok Video Download API (tools.trendsee.io — JSON)
             ApiToolId.TIKTOK_DL -> {
                 val payload = JSONObject().put("url", input).toString()
                 baseHeaders
-                    .url("https://www.tiksnap.es/api/search")
-                    .header("Origin", "https://www.tiksnap.es")
-                    .header("Referer", "https://www.tiksnap.es/")
+                    .url("https://tools.trendsee.io/api/tiktok/download")
+                    .header("Origin", "https://tools.trendsee.io")
+                    .header("Referer", "https://tools.trendsee.io/")
                     .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                     .build()
             }
 
-            // Facebook Video Download API (getfvido.com — Form url + token)
-            ApiToolId.FACEBOOK_DL -> buildFacebookRequest(input, DEFAULT_GETFVIDO_TOKEN)
+            // Facebook Video Download API (fdown.isuru.eu.org — JSON url + quality)
+            ApiToolId.FACEBOOK_DL -> {
+                val payload = JSONObject()
+                    .put("url", input)
+                    .put("quality", "best")
+                    .toString()
+                baseHeaders
+                    .url("https://fdown.isuru.eu.org/download")
+                    .header("Origin", "https://fdown.isuru.eu.org")
+                    .header("Referer", "https://fdown.isuru.eu.org/")
+                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+            }
 
             // Instagram Video Download API
             ApiToolId.INSTAGRAM_DL -> {
@@ -829,15 +836,17 @@ class MasterApiRepository {
                     .build()
             }
 
-            // YT Title & Description Copy API (JSON array ["<videoId>"])
+            // YT Title & Description Copy API (reloop.so — JSON {"ids":["<videoId>"]})
             ApiToolId.YT_TITLE_DESC -> {
                 val videoId = ResponseParser.extractYouTubeVideoId(input)
-                val payload = JSONArray().put(videoId).toString()
+                val payload = JSONObject()
+                    .put("ids", JSONArray().put(videoId))
+                    .toString()
                 baseHeaders
-                    .url("https://www.toolsoverflow.com/youtube/youtube-title-description-extractor")
-                    .header("Origin", "https://www.toolsoverflow.com")
-                    .header("Referer", "https://www.toolsoverflow.com/youtube/youtube-title-description-extractor")
-                    .header("Accept", "text/x-component, application/json, */*")
+                    .url("https://reloop.so/api/tools/youtube-description/")
+                    .header("Origin", "https://reloop.so")
+                    .header("Referer", "https://reloop.so/")
+                    .header("Accept", "application/json, text/plain, */*")
                     .post(payload.toRequestBody(JSON_MEDIA_TYPE))
                     .build()
             }

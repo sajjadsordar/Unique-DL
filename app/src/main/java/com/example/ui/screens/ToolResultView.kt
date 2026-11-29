@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,17 +20,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Send
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SimCard
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -50,7 +53,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -211,7 +213,7 @@ private fun SaasLoadingSkeleton(
                                 ShimmerBox(modifier = Modifier.fillMaxWidth(0.6f).height(14.dp))
                                 ShimmerBox(modifier = Modifier.fillMaxWidth(0.35f).height(12.dp))
                             }
-                            ShimmerBox(modifier = Modifier.width(78.dp).height(36.dp), shape = RoundedCornerShape(10.dp))
+                            ShimmerBox(modifier = Modifier.width(74.dp).height(36.dp), shape = RoundedCornerShape(10.dp))
                         }
                     }
                 }
@@ -219,6 +221,13 @@ private fun SaasLoadingSkeleton(
         }
     }
 }
+
+private data class VideoStatItem(
+    val icon: ImageVector,
+    val value: String,
+    val label: String,
+    val tint: Color
+)
 
 @Composable
 private fun VideoDownloadResultCard(
@@ -230,100 +239,153 @@ private fun VideoDownloadResultCard(
     val downloadableLinks = remember(result.mediaLinks) {
         result.mediaLinks.filter { it.type != MediaType.IMAGE }
     }
-    val scrimBrush = remember {
-        Brush.verticalGradient(
-            colors = listOf(
-                Color.Transparent,
-                Color.Black.copy(alpha = 0.25f),
-                Color.Black.copy(alpha = 0.85f)
-            )
-        )
+
+    val statsItems = remember(result) {
+        buildList {
+            result.likesCount?.let {
+                add(VideoStatItem(Icons.Rounded.FavoriteBorder, it, "Likes", Color(0xFFF43F5E)))
+            }
+            result.commentsCount?.let {
+                add(VideoStatItem(Icons.Rounded.ChatBubbleOutline, it, "Comments", Color(0xFF3B82F6)))
+            }
+            result.sharesCount?.let {
+                add(VideoStatItem(Icons.Rounded.Share, it, "Shares", Color(0xFF10B981)))
+            }
+            result.viewsCount?.let {
+                add(VideoStatItem(Icons.Rounded.Visibility, it, "Views", Color(0xFF8B5CF6)))
+            }
+        }
     }
+
+    val hasMetadataBlock = !result.headline.isNullOrBlank() ||
+        !result.authorName.isNullOrBlank() ||
+        !result.captionText.isNullOrBlank() ||
+        statsItems.isNotEmpty()
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .testTag("video_download_result"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (!previewImage.isNullOrBlank()) {
+        // 1. Clean Thumbnail + Title + Author + Engagement Stats + Caption Card
+        if (!previewImage.isNullOrBlank() || hasMetadataBlock) {
             SaasCard(cornerRadius = 20.dp) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                ) {
-                    AsyncImage(
-                        model = previewImage,
-                        contentDescription = result.headline ?: "Video preview",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                if (!previewImage.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(scrimBrush)
-                    )
-                    if (downloadableLinks.isNotEmpty()) {
-                        Surface(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(12.dp),
-                            shape = RoundedCornerShape(99.dp),
-                            color = Color.Black.copy(alpha = 0.65f),
-                            border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.6f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            .fillMaxWidth()
+                            .aspectRatio(16f / 9f)
+                            .clip(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    ) {
+                        AsyncImage(
+                            model = previewImage,
+                            contentDescription = result.headline ?: "Video preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (!result.durationText.isNullOrBlank()) {
+                            Surface(
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(10.dp),
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color.Black.copy(alpha = 0.72f)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(EmeraldSuccess)
-                                )
                                 Text(
-                                    text = "${downloadableLinks.size} READY",
+                                    text = result.durationText,
                                     style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                         }
                     }
-                    if (!result.headline.isNullOrBlank()) {
-                        Text(
-                            text = result.headline,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .padding(14.dp)
-                        )
+                }
+
+                if (hasMetadataBlock) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Title + Author
+                        if (!result.headline.isNullOrBlank() || !result.authorName.isNullOrBlank()) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (!result.headline.isNullOrBlank()) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        Text(
+                                            text = result.headline,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 3,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        IconButton(
+                                            onClick = {
+                                                MediaSaver.copyToClipboard(context, "Title", result.headline)
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = "Copy title",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                if (!result.authorName.isNullOrBlank()) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PersonOutline,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = result.authorName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Engagement Stats Row (Likes, Comments, Shares, Views — only if returned by API)
+                        if (statsItems.isNotEmpty()) {
+                            VideoStatsRow(stats = statsItems)
+                        }
+
+                        // Caption / Description (only if returned & distinct from title)
+                        if (!result.captionText.isNullOrBlank()) {
+                            CaptionBlock(
+                                caption = result.captionText,
+                                onCopy = { MediaSaver.copyToClipboard(context, "Caption", result.captionText) }
+                            )
+                        }
                     }
                 }
             }
-        } else if (!result.headline.isNullOrBlank()) {
-            SaasCard {
-                Text(
-                    text = result.headline,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(16.dp)
-                )
-            }
         }
 
+        // 2. Download Options Card
         if (downloadableLinks.isNotEmpty()) {
             SaasCard(cornerRadius = 20.dp) {
                 Row(
@@ -334,15 +396,15 @@ private fun VideoDownloadResultCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Available Formats",
+                        text = "Download Options",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "Opens in Chrome",
+                        text = "Chrome",
                         style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldSuccess
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -356,11 +418,11 @@ private fun VideoDownloadResultCard(
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
             }
         } else if (result.imageUrls.isNotEmpty()) {
             ImageDownloadResultCard(result = result)
@@ -395,6 +457,127 @@ private fun VideoDownloadResultCard(
 }
 
 @Composable
+private fun VideoStatsRow(stats: List<VideoStatItem>) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("video_stats_row"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            stats.forEach { stat ->
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = stat.icon,
+                        contentDescription = stat.label,
+                        tint = stat.tint,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = stat.value,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1
+                    )
+                    Text(
+                        text = stat.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CaptionBlock(
+    caption: String,
+    onCopy: () -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val isLong = caption.length > 130
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("video_caption_block"),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Caption",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                TextButton(
+                    onClick = onCopy,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    modifier = Modifier.height(30.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Copy",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = if (expanded) Int.MAX_VALUE else 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(end = 6.dp)
+            )
+            if (isLong) {
+                Text(
+                    text = if (expanded) "Show less" else "Read more",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { expanded = !expanded }
+                        .padding(vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun DownloadOptionRow(
     media: MediaLink,
     onDownload: () -> Unit,
@@ -412,16 +595,16 @@ private fun DownloadOptionRow(
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(iconAccent.copy(alpha = 0.13f)),
+                .size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(iconAccent.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconAccent,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -459,7 +642,7 @@ private fun DownloadOptionRow(
         Spacer(modifier = Modifier.width(2.dp))
         Button(
             onClick = onDownload,
-            shape = RoundedCornerShape(11.dp),
+            shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = UdlRed,
@@ -666,6 +849,22 @@ private fun TitleDescResultCard(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val statsItems = remember(result) {
+        buildList {
+            result.likesCount?.let {
+                add(VideoStatItem(Icons.Rounded.FavoriteBorder, it, "Likes", Color(0xFFF43F5E)))
+            }
+            result.commentsCount?.let {
+                add(VideoStatItem(Icons.Rounded.ChatBubbleOutline, it, "Comments", Color(0xFF3B82F6)))
+            }
+            result.sharesCount?.let {
+                add(VideoStatItem(Icons.Rounded.Share, it, "Shares", Color(0xFF10B981)))
+            }
+            result.viewsCount?.let {
+                add(VideoStatItem(Icons.Rounded.Visibility, it, "Views", Color(0xFF8B5CF6)))
+            }
+        }
+    }
 
     Column(
         modifier = modifier
@@ -673,6 +872,14 @@ private fun TitleDescResultCard(
             .testTag("title_desc_result"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (statsItems.isNotEmpty()) {
+            SaasCard(cornerRadius = 20.dp) {
+                Box(modifier = Modifier.padding(12.dp)) {
+                    VideoStatsRow(stats = statsItems)
+                }
+            }
+        }
+
         if (!result.headline.isNullOrBlank()) {
             SaasCard(cornerRadius = 20.dp) {
                 Column(
@@ -709,6 +916,13 @@ private fun TitleDescResultCard(
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
+                    if (!result.authorName.isNullOrBlank()) {
+                        Text(
+                            text = result.authorName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

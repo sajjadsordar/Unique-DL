@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,8 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -38,16 +35,15 @@ import com.example.data.model.ApiToolId
 import com.example.data.model.ApiToolSpec
 
 /**
- * Authentic brand icon badge (vibrant brand gradient fill + crisp symbol)
- * for instant visual recognition and flagship consumer polish.
+ * Authentic brand icon badge (vibrant brand fill + crisp symbol).
  */
 @Composable
 fun BrandIconBadge(
     toolId: ApiToolId,
     accentColor: Color,
-    sizeDp: Int = 44,
-    iconSizeDp: Int = 22,
-    cornerDp: Int = 13,
+    sizeDp: Int = 42,
+    iconSizeDp: Int = 20,
+    cornerDp: Int = 12,
     modifier: Modifier = Modifier
 ) {
     val bgBrush = remember(toolId, accentColor) {
@@ -95,77 +91,52 @@ fun BrandIconBadge(
 }
 
 /**
- * Spacious 2-column Bento platform card with subtle GPU brand glow,
- * vibrant icon badge, clear label, and format caption (zero lag).
+ * Clean, calm 2-column platform tile without visual noise.
  */
 @Composable
 fun PlatformShortcutTile(
     spec: ApiToolSpec,
     label: String,
-    caption: String,
+    caption: String = "",
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val glowColor = spec.accentColor
     Surface(
         onClick = onClick,
         modifier = modifier.testTag("platform_tile_${spec.id.routeKey}"),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawBehind {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                glowColor.copy(alpha = 0.13f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.14f, size.height * 0.5f),
-                            radius = size.width * 0.65f
-                        )
-                    )
-                }
-                .padding(horizontal = 13.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BrandIconBadge(
                 toolId = spec.id,
                 accentColor = spec.accentColor,
-                sizeDp = 42,
-                iconSizeDp = 21,
-                cornerDp = 12
+                sizeDp = 38,
+                iconSizeDp = 19,
+                cornerDp = 11
             )
-            Spacer(modifier = Modifier.width(11.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = caption,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
         }
     }
 }
 
 /**
- * Clean grouped studio list card with hairline border and inset dividers.
+ * Clean grouped list card with hairline border and inset dividers.
  */
 @Composable
 fun GroupedToolSection(
@@ -181,9 +152,9 @@ fun GroupedToolSection(
             )
             if (index < tools.lastIndex) {
                 HorizontalDivider(
-                    modifier = Modifier.padding(start = 70.dp, end = 16.dp),
+                    modifier = Modifier.padding(start = 68.dp, end = 16.dp),
                     thickness = 0.5.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
                 )
             }
         }
@@ -191,7 +162,7 @@ fun GroupedToolSection(
 }
 
 /**
- * Clean studio tool row with vibrant brand icon badge and native ripple.
+ * Clean studio list row with vibrant brand icon badge and native ripple.
  */
 @Composable
 fun GroupedToolRow(
@@ -210,9 +181,9 @@ fun GroupedToolRow(
         BrandIconBadge(
             toolId = spec.id,
             accentColor = spec.accentColor,
-            sizeDp = 40,
-            iconSizeDp = 20,
-            cornerDp = 12
+            sizeDp = 38,
+            iconSizeDp = 19,
+            cornerDp = 11
         )
         Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -237,7 +208,7 @@ fun GroupedToolRow(
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
             modifier = Modifier.size(20.dp)
         )
     }

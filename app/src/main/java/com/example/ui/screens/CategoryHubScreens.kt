@@ -1,11 +1,9 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -49,11 +47,9 @@ import com.example.data.model.ApiToolId
 import com.example.data.model.RecentRunItem
 import com.example.data.model.ToolCategory
 import com.example.data.model.ToolExecutionState
-import com.example.ui.components.BrandIconBadge
 import com.example.ui.components.GroupedToolSection
 import com.example.ui.components.SaasCard
 import com.example.ui.theme.AccentNumberInfo
-import com.example.ui.theme.AccentYouTube
 import com.example.util.MediaSaver
 
 @Composable
@@ -72,38 +68,23 @@ fun YouTubeHubScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
                 .testTag("youtube_hub_list"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item(key = "yt_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BrandIconBadge(
-                        toolId = ApiToolId.YT_VIDEO_DL,
-                        accentColor = AccentYouTube,
-                        sizeDp = 44,
-                        iconSizeDp = 22,
-                        cornerDp = 13
+                Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+                    Text(
+                        text = "YouTube Tools",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "YouTube Studio",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Videos, thumbnails, banners, live subs & monetization",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Videos, thumbnails, banners, live subscribers & copy tools",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -130,7 +111,7 @@ fun NumberLookupHubScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val isLoading = executionState is ToolExecutionState.Loading
     val numberHistory = remember(recentRuns) {
-        recentRuns.filter { it.toolId == ApiToolId.NUMBER_INFO }.take(5)
+        recentRuns.filter { it.toolId == ApiToolId.NUMBER_INFO }.take(4)
     }
 
     Box(
@@ -142,54 +123,33 @@ fun NumberLookupHubScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
                 .testTag("number_lookup_hub"),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             item(key = "num_header") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    BrandIconBadge(
-                        toolId = ApiToolId.NUMBER_INFO,
-                        accentColor = AccentNumberInfo,
-                        sizeDp = 44,
-                        iconSizeDp = 22,
-                        cornerDp = 13
+                Column(modifier = Modifier.padding(horizontal = 2.dp)) {
+                    Text(
+                        text = "Number Info",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Number Info",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Caller name, SIM operator, WhatsApp & Telegram",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Check caller name, SIM company, WhatsApp & Telegram",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
             item(key = "num_input_card") {
-                SaasCard {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .background(AccentNumberInfo)
-                    )
+                SaasCard(cornerRadius = 20.dp) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         OutlinedTextField(
                             value = inputText,
@@ -297,7 +257,7 @@ fun NumberLookupHubScreen(
                                 Text(
                                     text = "Check Number",
                                     style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                             }
                         }

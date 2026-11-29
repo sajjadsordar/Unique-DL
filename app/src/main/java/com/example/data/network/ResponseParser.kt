@@ -132,6 +132,7 @@ object ResponseParser {
         var explicitErrorMessage: String? = null
 
         val jsonCandidates = extractJsonCandidates(cleanRaw)
+        val videoMeta = VideoMetaCollector()
         for (candidate in jsonCandidates) {
             when (candidate) {
                 is JSONObject -> {
@@ -145,6 +146,7 @@ object ResponseParser {
                             .ifBlank { candidate.optString("msg", "") }
                             .takeIf { it.isNotBlank() }
                     }
+                    collectVideoMetadata(candidate, "", videoMeta)
                     walkJsonObject(
                         obj = candidate,
                         prefix = "",
@@ -155,15 +157,18 @@ object ResponseParser {
                         mediaLinks = mediaLinks
                     )
                 }
-                is JSONArray -> walkJsonArray(
-                    arr = candidate,
-                    prefix = "media",
-                    toolId = toolId,
-                    baseUrl = baseUrl,
-                    infoList = infoList,
-                    imageUrls = imageUrls,
-                    mediaLinks = mediaLinks
-                )
+                is JSONArray -> {
+                    collectVideoMetadataFromArray(candidate, "", videoMeta)
+                    walkJsonArray(
+                        arr = candidate,
+                        prefix = "media",
+                        toolId = toolId,
+                        baseUrl = baseUrl,
+                        infoList = infoList,
+                        imageUrls = imageUrls,
+                        mediaLinks = mediaLinks
+                    )
+                }
             }
         }
 
@@ -271,10 +276,10 @@ object ResponseParser {
             }
 
             ApiToolId.YT_TITLE_DESC -> {
-                headline = infoList.firstOrNull {
-                    it.key.equals("title", true) || it.key.endsWith(".title", true)
+                headline = videoMeta.title ?: infoList.firstOrNull {
+                    it.key.equals("title", true) || it.key.endsWith("title", true)
                 }?.value
-                descriptionText = infoList.firstOrNull {
+                descriptionText = videoMeta.caption ?: infoList.firstOrNull {
                     it.key.contains("description", true) || it.key.equals("desc", true)
                 }?.value
                 badgeStatus = if (headline != null || descriptionText != null) "EXTRACTED" else "READY"
@@ -282,7 +287,7 @@ object ResponseParser {
             }
 
             ApiToolId.YT_BANNER, ApiToolId.YT_THUMBNAIL -> {
-                headline = infoList.firstOrNull {
+                headline = videoMeta.title ?: infoList.firstOrNull {
                     it.key.contains("title", true) || it.key.contains("channel", true)
                 }?.value ?: if (toolId == ApiToolId.YT_BANNER) "Channel Banner" else "Video Thumbnails"
                 badgeStatus = if (imageUrls.isNotEmpty()) "${imageUrls.size} READY" else "NO IMAGE FOUND"
@@ -290,13 +295,15 @@ object ResponseParser {
             }
 
             else -> {
-                headline = infoList.firstOrNull {
-                    it.key.equals("title", true) ||
-                        it.key.endsWith("title", true) ||
-                        it.key.contains("caption", true) ||
-                        it.key.contains("author", true) ||
-                        it.key.contains("channel", true)
-                }?.value
+                headline = videoMeta.title
+                    ?: videoMeta.caption?.take(140)
+                    ?: infoList.firstOrNull {
+                        it.key.equals("title", true) ||
+                            it.key.endsWith("title", true) ||
+                            it.key.contains("caption", true) ||
+                            it.key.contains("author", true) ||
+                            it.key.contains("channel", true)
+                    }?.value
                 val downloadableCount = sortedLinks.count { it.type != MediaType.IMAGE }
                 badgeStatus = when {
                     downloadableCount > 0 -> "$downloadableCount DOWNLOAD READY"
@@ -318,7 +325,12 @@ object ResponseParser {
             }
         }
 
-        val showRaw = sortedLinks.isEmpty() && imageUrls.isEmpty() && toolId != ApiToolId.NUMBER_INFO
+        val showRaw = sortedLinks.isEmpty() && imageUrls.isEmpty() &&
+            headline == null && descriptionText == null && toolId != ApiToolId.NUMBER_INFO
+
+        val distinctCaption = videoMeta.caption?.takeIf { cap ->
+            cap.isNotBlank() && !cap.equals(headline?.trim(), ignoreCase = true)
+        }
 
         return ToolResponseResult(
             toolId = toolId,
@@ -338,8 +350,164 @@ object ResponseParser {
                 .distinctBy { "${it.key}:${it.value}" }
                 .take(12),
             rawResponse = if (showRaw) formatRawForInspector(cleanRaw) else "",
-            showRawInspector = showRaw
+            showRawInspector = showRaw,
+            authorName = videoMeta.author,
+            captionText = distinctCaption,
+            likesCount = formatMetricCount(videoMeta.likes),
+            commentsCount = formatMetricCount(videoMeta.comments),
+            sharesCount = formatMetricCount(videoMeta.shares),
+            viewsCount = formatMetricCount(videoMeta.views),
+            durationText = videoMeta.duration
         )
+    }
+
+    private class VideoMetaCollector {
+        var title: String? = null
+        var caption: String? = null
+        var author: String? = null
+        var likes: String? = null
+        var comments: String? = null
+        var shares: String? = null
+        var views: String? = null
+        var duration: String? = null
+    }
+
+    private fun collectVideoMetadata(obj: JSONObject, parentKey: String, out: VideoMetaCollector) {
+        val parentLower = parentKey.lowercase(Locale.US)
+        val isAuthorObj = parentLower.contains("author") || parentLower.contains("creator") ||
+            parentLower.contains("owner") || parentLower.contains("channel") || parentLower.contains("user")
+        val isMusicObj = parentLower.contains("music") || parentLower.contains("sound")
+
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val lower = key.lowercase(Locale.US)
+            if (lower in promoKeys) continue
+            val value = obj.opt(key) ?: continue
+            if (value == JSONObject.NULL) continue
+
+            when (value) {
+                is JSONObject -> collectVideoMetadata(value, key, out)
+                is JSONArray -> collectVideoMetadataFromArray(value, key, out)
+                else -> {
+                    val str = value.toString().trim()
+                    if (str.isEmpty() || str.equals("null", true) || looksLikeUrl(str)) continue
+
+                    when {
+                        // Author / Creator
+                        (isAuthorObj && lower in setOf("nickname", "name", "unique_id", "uniqueid", "username", "title")) ||
+                            lower in setOf(
+                                "author", "author_name", "authorname", "creator", "nickname",
+                                "username", "unique_id", "uniqueid", "uploader", "channel_title",
+                                "channeltitle", "channel_name", "channelname"
+                            ) -> {
+                            if (out.author == null && !isMusicObj && str.length <= 80) {
+                                out.author = str
+                            }
+                        }
+
+                        // Title (skip music track title if we haven't checked main video title)
+                        lower in setOf("title", "video_title", "videotitle", "headline", "name") &&
+                            !isAuthorObj && !isMusicObj -> {
+                            if (out.title == null && str.length <= 400) {
+                                out.title = str
+                            }
+                        }
+
+                        // Caption / Description
+                        lower in setOf(
+                            "caption", "desc", "description", "video_description", "short_description",
+                            "shortdescription", "video_caption", "post_caption", "text", "summary"
+                        ) && !isAuthorObj && !isMusicObj -> {
+                            if (out.caption == null && str.length <= 4000) {
+                                out.caption = str
+                            }
+                        }
+
+                        // Likes
+                        lower in setOf(
+                            "likes", "like_count", "likecount", "digg_count", "diggcount",
+                            "heart", "hearts", "hearts_count", "favorite_count", "favoritecount",
+                            "reactions", "reaction_count"
+                        ) -> {
+                            if (out.likes == null) out.likes = str
+                        }
+
+                        // Comments
+                        lower in setOf(
+                            "comments", "comment_count", "commentcount", "reply_count", "replies"
+                        ) -> {
+                            if (out.comments == null) out.comments = str
+                        }
+
+                        // Shares
+                        lower in setOf(
+                            "shares", "share_count", "sharecount", "repost_count", "reposts", "forward_count"
+                        ) -> {
+                            if (out.shares == null) out.shares = str
+                        }
+
+                        // Views / Plays
+                        lower in setOf(
+                            "views", "view_count", "viewcount", "plays", "play_count", "playcount", "watch_count"
+                        ) -> {
+                            if (out.views == null) out.views = str
+                        }
+
+                        // Duration
+                        lower in setOf("duration", "video_duration", "lengthseconds", "length_seconds") &&
+                            !isMusicObj -> {
+                            if (out.duration == null) {
+                                val numericSec = str.toDoubleOrNull()?.toLong()
+                                out.duration = if (numericSec != null && numericSec > 0) {
+                                    formatDurationSeconds(numericSec)
+                                } else if (str.contains(":")) {
+                                    str
+                                } else null
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun collectVideoMetadataFromArray(arr: JSONArray, parentKey: String, out: VideoMetaCollector) {
+        for (i in 0 until minOf(arr.length(), 10)) {
+            val item = arr.opt(i) ?: continue
+            if (item is JSONObject) {
+                collectVideoMetadata(item, parentKey, out)
+            }
+        }
+    }
+
+    fun formatMetricCount(raw: String?): String? {
+        val cleaned = raw?.trim()?.replace(",", "") ?: return null
+        if (cleaned.isEmpty()) return null
+        // Already formatted like "12.4K" or "1.2M"
+        if (cleaned.matches(Regex("^\\d+(\\.\\d+)?[KMBkmb]$"))) {
+            return cleaned.uppercase(Locale.US)
+        }
+        val num = cleaned.toDoubleOrNull() ?: return null
+        if (num < 0) return null
+        return when {
+            num >= 1_000_000_000 -> String.format(Locale.US, "%.1fB", num / 1_000_000_000.0).removeSuffix(".0B").let { if (it.endsWith("B")) it else "${it}B" }
+            num >= 1_000_000 -> String.format(Locale.US, "%.1fM", num / 1_000_000.0).replace(".0M", "M")
+            num >= 1_000 -> String.format(Locale.US, "%.1fK", num / 1_000.0).replace(".0K", "K")
+            else -> num.toLong().toString()
+        }
+    }
+
+    fun formatDurationSeconds(seconds: Long?): String? {
+        if (seconds == null || seconds <= 0L) return null
+        val hrs = seconds / 3600
+        val mins = (seconds % 3600) / 60
+        val secs = seconds % 60
+        return if (hrs > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", hrs, mins, secs)
+        } else {
+            String.format(Locale.US, "%d:%02d", mins, secs)
+        }
     }
 
     private fun parseNumberInfoResponse(
