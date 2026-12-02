@@ -27,28 +27,32 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
- * Lightweight, zero-jank card surface with a clean hairline border.
- * Avoids layout-thrashing animations so scrolling stays locked at 60/120fps.
+ * Airy, softly elevated porcelain/sapphire surface card with subtle depth.
  */
 @Composable
 fun SaasCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 18.dp,
+    cornerRadius: Dp = 22.dp,
     containerColor: Color = MaterialTheme.colorScheme.surface,
+    showBorder: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(cornerRadius),
         color = containerColor,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+        shadowElevation = 1.dp,
+        border = BorderStroke(
+            width = if (showBorder) 1.dp else 0.75.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (showBorder) 0.85f else 0.55f)
+        )
     ) {
         Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
 }
 
 /**
- * Shimmer placeholder block used strictly during active network loading states.
+ * Subtle shimmer block used strictly during active network loading states.
  */
 @Composable
 fun ShimmerBox(
@@ -67,7 +71,7 @@ fun ShimmerBox(
     )
 
     val baseColor = MaterialTheme.colorScheme.surfaceContainerHigh
-    val highlightColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    val highlightColor = MaterialTheme.colorScheme.surface
     val brush = Brush.linearGradient(
         colors = listOf(baseColor, highlightColor, baseColor),
         start = Offset(translate, 0f),

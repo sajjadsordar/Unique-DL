@@ -44,6 +44,63 @@ object ResponseParser {
         return sanitizeUrl(match.value)
     }
 
+    /**
+     * Extracts a phone number from free-form chat messages (e.g. "01712345678",
+     * "+880 1812-345678", "এই নাম্বারের তথ্য দাও 01912345678") while avoiding
+     * false matches on short counts or URLs.
+     */
+    fun extractPhoneNumber(text: String): String? {
+        val trimmed = text.trim()
+        if (trimmed.isBlank()) return null
+
+        // Convert Bengali digits (০-৯) to ASCII digits (0-9) so Bangla numbers also work seamlessly
+        val normalized = buildString(trimmed.length) {
+            for (ch in trimmed) {
+                if (ch in '\u09E6'..'\u09EF') {
+                    append(('0'.code + (ch.code - '\u09E6'.code)).toChar())
+                } else {
+                    append(ch)
+                }
+            }
+        }
+
+        // 1. Direct Bangladesh mobile number pattern anywhere in message
+        val bdRegex = Regex("""(?<!\d)(?:\+?88[\s\-]?)?01[3-9][\s\-]?\d{4}[\s\-]?\d{4}(?!\d)""")
+        bdRegex.find(normalized)?.let { match ->
+            val cleaned = match.value.filter { it.isDigit() || it == '+' }
+            if (cleaned.count { it.isDigit() } in 11..13) return cleaned
+        }
+
+        // 2. Explicit international format with '+' prefix (e.g. +14155552671, +91 98765 43210)
+        val intlRegex = Regex("""(?<!\d)\+[1-9](?:[\s\-()]?\d){7,14}(?!\d)""")
+        intlRegex.find(normalized)?.let { match ->
+            val cleaned = match.value.filter { it.isDigit() || it == '+' }
+            if (cleaned.count { it.isDigit() } in 8..15) return cleaned
+        }
+
+        // 3. Pure standalone phone number message (8-15 digits)
+        val strippedWhole = normalized.replace(Regex("[\\s\\-().]"), "")
+        if (strippedWhole.matches(Regex("^\\+?[0-9]{8,15}$"))) {
+            return strippedWhole
+        }
+
+        // 4. Embedded 10-15 digit sequence when message expresses number-lookup intent
+        val lower = normalized.lowercase(Locale.US)
+        val hasLookupIntent = listOf(
+            "number", "num", "phone", "sim", "caller", "lookup", "check", "info", "details", "track", "who",
+            "নাম্বার", "নম্বর", "সিম", "তথ্য", "চেক", "কার", "ফোন", "কলার"
+        ).any { lower.contains(it) }
+        if (hasLookupIntent) {
+            val genericRegex = Regex("""(?<!\d)\+?[0-9](?:[\s\-]?[0-9]){9,14}(?!\d)""")
+            genericRegex.find(normalized)?.let { match ->
+                val cleaned = match.value.filter { it.isDigit() || it == '+' }
+                if (cleaned.count { it.isDigit() } in 10..15) return cleaned
+            }
+        }
+
+        return null
+    }
+
     fun extractYouTubeVideoId(input: String): String {
         val trimmed = input.trim()
         if (trimmed.matches(Regex("^[a-zA-Z0-9_-]{11}$"))) {
@@ -74,7 +131,7 @@ object ResponseParser {
             lower.contains("pinterest.") || lower.contains("pin.it") -> ApiToolId.PINTEREST_DL
             lower.contains("x.com/") || lower.contains("twitter.com/") -> ApiToolId.X_TWITTER_DL
             lower.contains("youtube.com") || lower.contains("youtu.be") -> ApiToolId.YT_VIDEO_DL
-            lower.replace(Regex("[\\s\\-()]"), "").matches(Regex("^\\+?[0-9]{7,15}$")) -> ApiToolId.NUMBER_INFO
+            extractPhoneNumber(raw) != null && !lower.contains("http") -> ApiToolId.NUMBER_INFO
             else -> null
         }
     }

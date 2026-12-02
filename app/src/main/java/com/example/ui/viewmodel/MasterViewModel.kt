@@ -35,7 +35,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
     private val repository = MasterApiRepository()
 
     val isDarkMode: StateFlow<Boolean> = preferences.isDarkMode
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _uiState = MutableStateFlow(MasterUiState())
     val uiState: StateFlow<MasterUiState> = _uiState.asStateFlow()

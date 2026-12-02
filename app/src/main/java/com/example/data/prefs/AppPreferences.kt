@@ -17,11 +17,11 @@ class AppPreferences(private val context: Context) {
 
     companion object {
         const val DEVELOPER_NAME = "Sajjad Sordar"
-        private val KEY_DARK_MODE = booleanPreferencesKey("dark_mode_enabled")
+        private val KEY_DARK_MODE = booleanPreferencesKey("theme_dark_cobalt_v1")
     }
 
     val isDarkMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
-        prefs[KEY_DARK_MODE] ?: true
+        prefs[KEY_DARK_MODE] ?: false
     }
 
     suspend fun setDarkMode(enabled: Boolean) {

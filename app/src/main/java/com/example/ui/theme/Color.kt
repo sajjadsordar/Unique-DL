@@ -2,39 +2,51 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Refined Obsidian Studio Dark Palette
-val MatteBgDark = Color(0xFF08090D)
-val MatteSurfaceDark = Color(0xFF11131A)
-val MatteSurfaceElevatedDark = Color(0xFF181B25)
-val MatteDividerDark = Color(0xFF232838)
+// Brand-New Signature Palette: Royal Cobalt & Porcelain Ivory (Daylight-First) + Midnight Sapphire (Dark)
+val BrandCobalt = Color(0xFF2563EB)
+val BrandCobaltDeep = Color(0xFF1E40AF)
+val BrandCobaltLight = Color(0xFF60A5FA)
+val BrandIndigo = Color(0xFF3730A3)
+val BrandCobaltSoftLight = Color(0xFFEBF2FF)
+val BrandCobaltSoftDark = Color(0xFF17274A)
 
-// Authentic Signature UDL Brand Crimson
-val UdlRed = Color(0xFFFF2E3B)
-val UdlRedDark = Color(0xFFD91826)
-val UdlRoseGlow = Color(0xFFFF5C6A)
-val UdlRedContainerDark = Color(0xFF2B1217)
-val UdlRedContainerLight = Color(0xFFFFEAEB)
+val BrandMint = Color(0xFF059669)
+val BrandMintSoftLight = Color(0xFFE7F8F2)
+val BrandMintSoftDark = Color(0xFF0E2C24)
 
-val NeutralTextPrimaryDark = Color(0xFFF8FAFC)
-val NeutralTextSecondaryDark = Color(0xFF8F98AD)
+// Keep shared primary token aligned to Royal Cobalt across all detail & result screens
+val UdlRed = BrandCobalt
+val UdlRedDark = BrandCobaltDeep
+val UdlRoseGlow = BrandCobaltLight
+val UdlRedContainerDark = BrandCobaltSoftDark
+val UdlRedContainerLight = BrandCobaltSoftLight
 
-// Refined Pearl Studio Light Palette
-val PaperBgLight = Color(0xFFF4F5F9)
+// Midnight Sapphire Dark Mode Palette
+val MatteBgDark = Color(0xFF0A101F)
+val MatteSurfaceDark = Color(0xFF111A2E)
+val MatteSurfaceElevatedDark = Color(0xFF18243E)
+val MatteDividerDark = Color(0xFF243456)
+
+val NeutralTextPrimaryDark = Color(0xFFF2F6FF)
+val NeutralTextSecondaryDark = Color(0xFF93A5C6)
+
+// Sunlit Porcelain Ivory Light Mode Palette (Default)
+val PaperBgLight = Color(0xFFF4F7FC)
 val PaperSurfaceLight = Color(0xFFFFFFFF)
-val PaperSurfaceElevatedLight = Color(0xFFECEFF6)
-val PaperDividerLight = Color(0xFFE1E5F0)
+val PaperSurfaceElevatedLight = Color(0xFFEBF1FA)
+val PaperDividerLight = Color(0xFFDCE5F2)
 
-val NeutralTextPrimaryLight = Color(0xFF0D1321)
-val NeutralTextSecondaryLight = Color(0xFF606B82)
+val NeutralTextPrimaryLight = Color(0xFF0F172A)
+val NeutralTextSecondaryLight = Color(0xFF5B6B85)
 
 // Authentic Platform Brand Accents
-val AccentYouTube = Color(0xFFFF1F1F)
-val AccentTikTok = Color(0xFF00D2D3)
+val AccentYouTube = Color(0xFFFF2424)
+val AccentTikTok = Color(0xFF00C7C2)
 val AccentInstagram = Color(0xFFE1306C)
 val AccentFacebook = Color(0xFF1877F2)
 val AccentPinterest = Color(0xFFE60023)
-val AccentXTwitter = Color(0xFF94A3B8)
-val AccentNumberInfo = Color(0xFF10B981)
+val AccentXTwitter = Color(0xFF475569)
+val AccentNumberInfo = Color(0xFF059669)
 
-val EmeraldSuccess = Color(0xFF10B981)
-val ErrorRed = Color(0xFFEF4444)
+val EmeraldSuccess = Color(0xFF059669)
+val ErrorRed = Color(0xFFDC2626)

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,14 +27,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.outlined.PlayCircle
-import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ChatBubble
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -111,8 +113,8 @@ private enum class TopLevelDestination(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    DOWNLOAD("download", "Download", Icons.Rounded.Download, Icons.Outlined.Download),
-    AI_CHAT("ai_chat", "AI Chat", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
+    DOWNLOAD("download", "Home", Icons.Rounded.Download, Icons.Outlined.Download),
+    AI_CHAT("ai_chat", "Chat", Icons.Rounded.ChatBubble, Icons.Outlined.ChatBubbleOutline),
     YOUTUBE("youtube", "YouTube", Icons.Rounded.PlayCircle, Icons.Outlined.PlayCircle),
     NUMBER_INFO("number_info", "Number", Icons.Rounded.PhoneInTalk, Icons.Outlined.PhoneInTalk)
 }
@@ -224,7 +226,14 @@ private fun UniqueDlApp(
                                         onQuickDownload = { toolId, link ->
                                             viewModel.updateToolInput(toolId, link)
                                             viewModel.executeTool(toolId, link)
-                                            navigateToTool(toolId)
+                                            if (toolId == ApiToolId.NUMBER_INFO) {
+                                                navigateTopLevel(TopLevelDestination.NUMBER_INFO)
+                                            } else {
+                                                navigateToTool(toolId)
+                                            }
+                                        },
+                                        onOpenAiChat = {
+                                            navigateTopLevel(TopLevelDestination.AI_CHAT)
                                         },
                                         onOpenNumberTab = {
                                             navigateTopLevel(TopLevelDestination.NUMBER_INFO)
@@ -332,8 +341,8 @@ private fun UniqueDlApp(
 }
 
 /**
- * Sleek, compact studio bottom bar with pill active indicator and zero animation overhead.
- * Properly respects system navigation bar insets so gesture pills never overlap tabs.
+ * Crisp, airy M3 docked navigation bar with Royal Cobalt active pill indicator.
+ * Respects system navigation bar insets cleanly across gesture and 3-button nav.
  */
 @Composable
 private fun StudioBottomTabBar(
@@ -342,7 +351,8 @@ private fun StudioBottomTabBar(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 4.dp
     ) {
         Column(
             modifier = Modifier
@@ -351,52 +361,58 @@ private fun StudioBottomTabBar(
         ) {
             HorizontalDivider(
                 thickness = 0.5.dp,
-                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.75f)
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TopLevelDestination.entries.forEach { dest ->
                     val selected = currentRoute == dest.route
-                    val contentColor = if (selected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    val activeTint = MaterialTheme.colorScheme.primary
+                    val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
                     Surface(
                         onClick = { onSelect(dest) },
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp)
                             .testTag("nav_item_${dest.route}"),
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
-                        } else {
-                            Color.Transparent
-                        }
+                        color = Color.Transparent
                     ) {
                         Column(
                             modifier = Modifier.fillMaxSize(),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center
                         ) {
-                            Icon(
-                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
-                                tint = contentColor,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(99.dp),
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    Color.Transparent
+                                }
+                            ) {
+                                Box(
+                                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                        contentDescription = dest.label,
+                                        tint = if (selected) activeTint else inactiveTint,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
                             Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = dest.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = contentColor,
+                                color = if (selected) activeTint else inactiveTint,
                                 maxLines = 1
                             )
                         }

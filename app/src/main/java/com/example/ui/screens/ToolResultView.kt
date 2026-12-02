@@ -58,11 +58,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.R
 import com.example.data.model.ApiToolId
 import com.example.data.model.KeyValueInfo
 import com.example.data.model.MediaLink
@@ -1078,30 +1080,34 @@ private fun NumberInfoResultCard(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         ContactQuickAction(
-                            icon = Icons.Rounded.Chat,
+                            drawableRes = R.drawable.ic_brand_whatsapp,
                             label = "WhatsApp",
-                            tint = EmeraldSuccess,
+                            containerColor = Color(0xFF25D366),
+                            iconTint = Color.White,
                             testTag = "number_whatsapp_button",
                             onClick = { MediaSaver.openWhatsAppChat(context, phone) }
                         )
                         ContactQuickAction(
-                            icon = Icons.Rounded.Send,
+                            drawableRes = R.drawable.ic_brand_telegram,
                             label = "Telegram",
-                            tint = Color(0xFF2AABEE),
+                            containerColor = Color(0xFF26A5E4),
+                            iconTint = Color.White,
                             testTag = "number_telegram_button",
                             onClick = { MediaSaver.openTelegramByNumber(context, phone) }
                         )
                         ContactQuickAction(
                             icon = Icons.Rounded.Call,
                             label = "Call",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                            iconTint = MaterialTheme.colorScheme.primary,
                             testTag = "number_call_button",
                             onClick = { MediaSaver.dialNumber(context, phone) }
                         )
                         ContactQuickAction(
                             icon = Icons.Rounded.ContentCopy,
                             label = "Copy",
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            iconTint = MaterialTheme.colorScheme.onSurface,
                             testTag = "number_copy_button",
                             onClick = { MediaSaver.copyToClipboard(context, "Phone Number", phone) }
                         )
@@ -1118,11 +1124,13 @@ private fun NumberInfoResultCard(
 
 @Composable
 private fun ContactQuickAction(
-    icon: ImageVector,
     label: String,
-    tint: Color,
+    containerColor: Color,
+    iconTint: Color,
     testTag: String,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    icon: ImageVector? = null,
+    drawableRes: Int? = null
 ) {
     Column(
         modifier = Modifier
@@ -1136,15 +1144,23 @@ private fun ContactQuickAction(
             modifier = Modifier
                 .size(44.dp)
                 .clip(CircleShape)
-                .background(tint.copy(alpha = 0.14f)),
+                .background(containerColor),
             contentAlignment = Alignment.Center
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(20.dp)
-            )
+            when {
+                drawableRes != null -> Icon(
+                    painter = painterResource(id = drawableRes),
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(22.dp)
+                )
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(

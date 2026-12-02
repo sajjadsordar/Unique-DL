@@ -1,7 +1,8 @@
 package com.example.ui.viewmodel
 
+import android.app.Application
 import android.util.Log
-import androidx.lifecycle.ViewModel
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AiChatUiState
 import com.example.data.model.ApiToolCatalog
@@ -13,11 +14,14 @@ import com.example.data.model.ToolResponseResult
 import com.example.data.network.MasterApiRepository
 import com.example.data.network.ResponseParser
 import com.google.firebase.Firebase
-import com.google.firebase.ai.Chat
+import com.google.firebase.FirebaseApp
+import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.content
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,28 +32,52 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "AiChatViewModel"
+private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
+private const val FALLBACK_MODEL = "gemini-3.8-flash"
+private const val MAX_HISTORY_ENTRIES = 20
 
-class AiChatViewModel : ViewModel() {
+class AiChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = MasterApiRepository()
     private val idCounter = AtomicLong(1L)
 
-    private val generativeModel by lazy {
+    private val systemPrompt: Content by lazy {
+        content {
+            text(
+                "You are Unique DL AI, the smart assistant inside the Unique DL Android app. " +
+                    "Your creator and developer is Sajjad Sordar. " +
+                    "CRITICAL IDENTITY RULE: Whenever the user asks who you are, who made you, who created you, who developed you, or whose AI you are (for example: 'তুমি কে?', 'তোমাকে কে তৈরি করেছে?', 'কে বানিয়েছে?', 'who are you?', 'who created you?', 'who made you?'), " +
+                    "always clearly and proudly reply that you are Unique DL AI and you were created by Sajjad Sordar (for example in Bengali: 'আমি Unique DL AI। আমাকে তৈরি করেছেন Sajjad Sordar।' or in English: 'I am Unique DL AI, created by Sajjad Sordar.'). " +
+                    "Never claim another person or company created you. " +
+                    "Always respond in the same language the user writes in (Bengali or English). " +
+                    "You help users with three key capabilities right inside this chat: " +
+                    "1) Video downloading from TikTok, Facebook, Instagram, YouTube, Pinterest, and X (users can paste any video link directly in chat), " +
+                    "2) Phone Number Lookup (users can type or paste any mobile number like 017XXXXXXXX directly in chat to see caller name, SIM company, and WhatsApp/Telegram quick links), " +
+                    "3) Writing viral titles, captions, descriptions, and hashtags. " +
+                    "Keep responses crisp, friendly, modern, and easy to read on mobile."
+            )
+        }
+    }
+
+    // Ultra-fast high-volume Gemini 3 model avoids peak demand stalls on quick mobile chat
+    private val fastModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = "gemini-3.8-flash",
-            systemInstruction = content {
-                text(
-                    "You are Unique DL AI, a friendly, concise video downloader and creator assistant inside the Unique DL Android app. " +
-                        "Respond in the same language the user writes in (Bengali or English). " +
-                        "Help users download videos from TikTok, Facebook, Instagram, YouTube, Pinterest, and X (they can paste any link directly in this chat to get instant Chrome download links), " +
-                        "and help write viral titles, captions, descriptions, and hashtags. " +
-                        "Keep responses crisp, clean, practical, and easy to read on mobile."
-                )
-            }
+            modelName = PRIMARY_MODEL,
+            systemInstruction = systemPrompt
         )
     }
 
-    private var chatSession: Chat? = null
+    // Frontier-class Gemini 3 Flash fallback if primary model is busy or unavailable
+    private val fallbackModel: GenerativeModel by lazy {
+        Firebase.ai.generativeModel(
+            modelName = FALLBACK_MODEL,
+            systemInstruction = systemPrompt
+        )
+    }
+
+    // Manage conversation history cleanly ourselves instead of reusing a stateful Chat object.
+    // Reusing a Firebase Chat instance after a failed/timed-out stream can deadlock subsequent turns.
+    private val conversationHistory = mutableListOf<Content>()
 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
@@ -59,8 +87,16 @@ class AiChatViewModel : ViewModel() {
     }
 
     fun clearChat() {
-        chatSession = null
+        conversationHistory.clear()
         _uiState.update { AiChatUiState() }
+    }
+
+    private fun ensureFirebaseReady(): Boolean {
+        val ctx = getApplication<Application>().applicationContext
+        if (FirebaseApp.getApps(ctx).isNotEmpty()) return true
+        return runCatching {
+            FirebaseApp.initializeApp(ctx) != null
+        }.getOrDefault(false)
     }
 
     fun sendMessage(overrideText: String? = null) {
@@ -71,8 +107,10 @@ class AiChatViewModel : ViewModel() {
         val assistantMsgId = idCounter.getAndIncrement()
 
         val extractedUrl = ResponseParser.extractFirstUrl(raw)
-        val detectedTool = extractedUrl?.let { ResponseParser.detectToolFromUrl(it) }
+        val detectedUrlTool = extractedUrl?.let { ResponseParser.detectToolFromUrl(it) }
             ?.takeIf { it != ApiToolId.NUMBER_INFO }
+        val extractedPhone = if (detectedUrlTool == null) ResponseParser.extractPhoneNumber(raw) else null
+        val detectedTool = detectedUrlTool ?: if (extractedPhone != null) ApiToolId.NUMBER_INFO else null
 
         val userMessage = ChatMessage(
             id = userMsgId,
@@ -98,18 +136,28 @@ class AiChatViewModel : ViewModel() {
             )
         }
 
-        if (detectedTool != null && extractedUrl != null) {
-            handleLinkDownloadMessage(
-                assistantMsgId = assistantMsgId,
-                fullUserText = raw,
-                url = extractedUrl,
-                toolId = detectedTool
-            )
-        } else {
-            handleAiConversationMessage(
-                assistantMsgId = assistantMsgId,
-                prompt = raw
-            )
+        when {
+            detectedUrlTool != null && extractedUrl != null -> {
+                handleLinkDownloadMessage(
+                    assistantMsgId = assistantMsgId,
+                    fullUserText = raw,
+                    url = extractedUrl,
+                    toolId = detectedUrlTool
+                )
+            }
+            extractedPhone != null -> {
+                handleNumberLookupMessage(
+                    assistantMsgId = assistantMsgId,
+                    fullUserText = raw,
+                    phoneNumber = extractedPhone
+                )
+            }
+            else -> {
+                handleAiConversationMessage(
+                    assistantMsgId = assistantMsgId,
+                    prompt = raw
+                )
+            }
         }
     }
 
@@ -119,24 +167,90 @@ class AiChatViewModel : ViewModel() {
         if (_uiState.value.isBusy) return
 
         val extractedUrl = ResponseParser.extractFirstUrl(retryInput)
-        val detectedTool = extractedUrl?.let { ResponseParser.detectToolFromUrl(it) }
+        val detectedUrlTool = extractedUrl?.let { ResponseParser.detectToolFromUrl(it) }
             ?.takeIf { it != ApiToolId.NUMBER_INFO }
+        val extractedPhone = if (detectedUrlTool == null) ResponseParser.extractPhoneNumber(retryInput) else null
+        val detectedTool = detectedUrlTool ?: if (extractedPhone != null) ApiToolId.NUMBER_INFO else null
 
         updateAssistantMessage(messageId) {
             it.copy(
                 text = "",
                 errorMessage = null,
                 mediaResult = null,
+                detectedToolId = detectedTool,
                 isFetchingMedia = detectedTool != null,
                 isStreaming = detectedTool == null
             )
         }
         _uiState.update { it.copy(isBusy = true) }
 
-        if (detectedTool != null && extractedUrl != null) {
-            handleLinkDownloadMessage(messageId, retryInput, extractedUrl, detectedTool)
-        } else {
-            handleAiConversationMessage(messageId, retryInput)
+        when {
+            detectedUrlTool != null && extractedUrl != null -> {
+                handleLinkDownloadMessage(messageId, retryInput, extractedUrl, detectedUrlTool)
+            }
+            extractedPhone != null -> {
+                handleNumberLookupMessage(messageId, retryInput, extractedPhone)
+            }
+            else -> {
+                handleAiConversationMessage(messageId, retryInput)
+            }
+        }
+    }
+
+    private fun handleNumberLookupMessage(
+        assistantMsgId: Long,
+        fullUserText: String,
+        phoneNumber: String
+    ) {
+        viewModelScope.launch {
+            try {
+                val result = repository.executeTool(ApiToolId.NUMBER_INFO, phoneNumber, null)
+                result.fold(
+                    onSuccess = { lookupResult ->
+                        val isBn = containsBengali(fullUserText)
+                        val callerName = lookupResult.headline?.takeIf { it.isNotBlank() } ?: "Unknown Caller"
+                        val operator = lookupResult.heroMetricValue ?: "Mobile Network"
+                        val summary = if (isBn) {
+                            "নম্বরটির তথ্য পাওয়া গেছে — $callerName ($operator)।"
+                        } else {
+                            "Number lookup complete — $callerName ($operator)."
+                        }
+                        updateAssistantMessage(assistantMsgId) {
+                            it.copy(
+                                isFetchingMedia = false,
+                                isStreaming = false,
+                                mediaResult = lookupResult,
+                                text = summary,
+                                errorMessage = null
+                            )
+                        }
+                    },
+                    onFailure = { err ->
+                        Log.e(TAG, "Chat number lookup failed for $phoneNumber", err)
+                        updateAssistantMessage(assistantMsgId) {
+                            it.copy(
+                                isFetchingMedia = false,
+                                isStreaming = false,
+                                errorMessage = err.localizedMessage
+                                    ?: "Could not look up this phone number. Please verify it and try again."
+                            )
+                        }
+                    }
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Unexpected error during chat number lookup", e)
+                updateAssistantMessage(assistantMsgId) {
+                    it.copy(
+                        isFetchingMedia = false,
+                        isStreaming = false,
+                        errorMessage = e.localizedMessage ?: "Failed to look up phone number."
+                    )
+                }
+            } finally {
+                _uiState.update { it.copy(isBusy = false) }
+            }
         }
     }
 
@@ -172,7 +286,8 @@ class AiChatViewModel : ViewModel() {
                         )
 
                         val shouldAskAi = remainingPrompt.length >= 6 &&
-                            !isSimpleDownloadCommand(remainingPrompt)
+                            !isSimpleDownloadCommand(remainingPrompt) &&
+                            ensureFirebaseReady()
 
                         updateAssistantMessage(assistantMsgId) {
                             it.copy(
@@ -192,7 +307,7 @@ class AiChatViewModel : ViewModel() {
                                 mediaResult.captionText?.let { append("Caption: ${it.take(500)}\n") }
                                 append("Note: The download buttons are already displayed below your message. Answer the user's request concisely.")
                             }
-                            streamGeminiReply(assistantMsgId, contextualPrompt, keepMediaOnError = true)
+                            streamGeminiWithFallback(assistantMsgId, contextualPrompt, keepMediaOnError = true)
                         } else {
                             _uiState.update { it.copy(isBusy = false) }
                         }
@@ -231,71 +346,147 @@ class AiChatViewModel : ViewModel() {
         prompt: String
     ) {
         viewModelScope.launch {
-            streamGeminiReply(assistantMsgId, prompt, keepMediaOnError = false)
+            if (!ensureFirebaseReady()) {
+                Log.e(TAG, "FirebaseApp is not initialized (missing google-services.json in APK build).")
+                val msg = if (containsBengali(prompt)) {
+                    "এই APK বিল্ডে Firebase কনফিগারেশন (google-services.json) যুক্ত হয়নি। AI চ্যাট ব্যবহার করতে AI Studio থেকে সরাসরি APK জেনারেট করুন। তবে যেকোনো ভিডিও লিংক বা ফোন নাম্বার এখানে পেস্ট করলে সরাসরি কাজ করবে।"
+                } else {
+                    "Firebase config (google-services.json) was not bundled in this APK build. Build the APK directly from AI Studio to enable AI chat. You can still paste video links or phone numbers right here."
+                }
+                updateAssistantMessage(assistantMsgId) {
+                    it.copy(
+                        isStreaming = false,
+                        errorMessage = msg
+                    )
+                }
+                _uiState.update { it.copy(isBusy = false) }
+                return@launch
+            }
+            streamGeminiWithFallback(assistantMsgId, prompt, keepMediaOnError = false)
         }
     }
 
-    private suspend fun streamGeminiReply(
+    private suspend fun streamGeminiWithFallback(
         assistantMsgId: Long,
         prompt: String,
         keepMediaOnError: Boolean
     ) {
-        val accumulated = StringBuilder()
+        val attempts: List<Pair<String, GenerativeModel>> = listOf(
+            PRIMARY_MODEL to fastModel,
+            FALLBACK_MODEL to fallbackModel,
+            PRIMARY_MODEL to fastModel
+        )
+
+        var lastError: Exception? = null
+        val historySnapshot = conversationHistory.toList()
+
         try {
-            val session = chatSession ?: generativeModel.startChat().also { chatSession = it }
-            withTimeout(60_000L) {
-                session.sendMessageStream(prompt).collect { chunk ->
-                    val piece = chunk.text.orEmpty()
-                    if (piece.isNotEmpty()) {
-                        accumulated.append(piece)
-                        val snapshot = accumulated.toString()
-                        updateAssistantMessage(assistantMsgId) {
-                            it.copy(text = snapshot, isStreaming = true, errorMessage = null)
+            for ((index, entry) in attempts.withIndex()) {
+                val (modelName, model) = entry
+                if (index > 0) {
+                    delay(if (index == 1) 400L else 1200L)
+                }
+
+                val accumulated = StringBuilder()
+                try {
+                    val freshChat = model.startChat(history = historySnapshot)
+                    withTimeout(30_000L) {
+                        freshChat.sendMessageStream(prompt).collect { chunk ->
+                            val piece = chunk.text.orEmpty()
+                            if (piece.isNotEmpty()) {
+                                accumulated.append(piece)
+                                val snapshot = accumulated.toString()
+                                updateAssistantMessage(assistantMsgId) {
+                                    it.copy(text = snapshot, isStreaming = true, errorMessage = null)
+                                }
+                            }
                         }
                     }
+
+                    val finalReply = accumulated.toString().trim()
+                    if (finalReply.isNotBlank()) {
+                        recordTurnInHistory(prompt, finalReply)
+                        updateAssistantMessage(assistantMsgId) {
+                            it.copy(text = finalReply, isStreaming = false, errorMessage = null)
+                        }
+                        return
+                    } else {
+                        lastError = IllegalStateException("AI returned an empty response.")
+                        Log.w(TAG, "Empty response from $modelName (attempt ${index + 1})")
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    Log.w(TAG, "Timed out on $modelName (attempt ${index + 1})", e)
+                    if (accumulated.isNotBlank()) {
+                        val partial = accumulated.toString().trim()
+                        recordTurnInHistory(prompt, partial)
+                        updateAssistantMessage(assistantMsgId) {
+                            it.copy(text = partial, isStreaming = false, errorMessage = null)
+                        }
+                        return
+                    }
+                    lastError = e
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Firebase AI error on $modelName (attempt ${index + 1}): ${e.message}", e)
+                    if (accumulated.isNotBlank()) {
+                        val partial = accumulated.toString().trim()
+                        recordTurnInHistory(prompt, partial)
+                        updateAssistantMessage(assistantMsgId) {
+                            it.copy(text = partial, isStreaming = false, errorMessage = null)
+                        }
+                        return
+                    }
+                    lastError = e
+                    if (!isRetryableError(e) && index >= 1) {
+                        break
+                    }
                 }
             }
-            if (accumulated.isNotBlank()) {
-                updateAssistantMessage(assistantMsgId) {
-                    it.copy(text = accumulated.toString().trim(), isStreaming = false, errorMessage = null)
+
+            val err = lastError
+            val errorText = when (err) {
+                is TimeoutCancellationException -> if (containsBengali(prompt)) {
+                    "সার্ভার থেকে উত্তর আসতে দেরি হচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
+                } else {
+                    "The AI server took too long to respond. Please try again."
                 }
-            } else {
-                updateAssistantMessage(assistantMsgId) {
-                    it.copy(
-                        isStreaming = false,
-                        errorMessage = if (keepMediaOnError) null else "AI returned an empty response. Please try again."
-                    )
-                }
+                else -> err?.localizedMessage
+                    ?: "AI assistant could not respond right now. Please try again."
             }
-        } catch (e: TimeoutCancellationException) {
-            Log.e(TAG, "AI chat streaming timed out", e)
+
             updateAssistantMessage(assistantMsgId) {
                 it.copy(
                     isStreaming = false,
-                    errorMessage = if (keepMediaOnError && it.mediaResult != null) {
-                        null
-                    } else {
-                        "Response timed out after 60 seconds. Please try again."
-                    }
-                )
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e(TAG, "Firebase AI chat failed", e)
-            updateAssistantMessage(assistantMsgId) {
-                it.copy(
-                    isStreaming = false,
-                    errorMessage = if (keepMediaOnError && it.mediaResult != null) {
-                        null
-                    } else {
-                        e.localizedMessage ?: "AI assistant could not respond right now. Please try again."
-                    }
+                    errorMessage = if (keepMediaOnError && it.mediaResult != null) null else errorText
                 )
             }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
         }
+    }
+
+    private fun recordTurnInHistory(userText: String, modelReply: String) {
+        conversationHistory.add(content("user") { text(userText) })
+        conversationHistory.add(content("model") { text(modelReply) })
+        while (conversationHistory.size > MAX_HISTORY_ENTRIES) {
+            conversationHistory.removeAt(0)
+        }
+    }
+
+    private fun isRetryableError(e: Exception): Boolean {
+        val msg = (e.message ?: "").lowercase(Locale.US)
+        return msg.contains("high demand") ||
+            msg.contains("overloaded") ||
+            msg.contains("unavailable") ||
+            msg.contains("503") ||
+            msg.contains("500") ||
+            msg.contains("429") ||
+            msg.contains("quota") ||
+            msg.contains("timeout") ||
+            msg.contains("temporarily") ||
+            msg.contains("not found") ||
+            msg.contains("404")
     }
 
     private fun updateAssistantMessage(
