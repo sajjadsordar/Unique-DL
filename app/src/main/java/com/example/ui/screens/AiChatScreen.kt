@@ -105,6 +105,8 @@ import com.example.util.MediaSaver
 @Composable
 fun AiChatScreen(
     uiState: AiChatUiState,
+    userDisplayName: String? = null,
+    isImeVisible: Boolean = false,
     onInputChange: (String) -> Unit,
     onSend: (String?) -> Unit,
     onRetry: (Long) -> Unit,
@@ -118,7 +120,8 @@ fun AiChatScreen(
     LaunchedEffect(
         uiState.messages.size,
         uiState.messages.lastOrNull()?.text?.length,
-        uiState.messages.lastOrNull()?.mediaResult != null
+        uiState.messages.lastOrNull()?.mediaResult != null,
+        isImeVisible
     ) {
         if (uiState.messages.isNotEmpty()) {
             listState.animateScrollToItem(uiState.messages.lastIndex)
@@ -128,7 +131,7 @@ fun AiChatScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .imePadding()
+            .then(if (isImeVisible) Modifier.imePadding() else Modifier)
             .testTag("ai_chat_screen"),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -144,6 +147,7 @@ fun AiChatScreen(
             ) {
                 if (uiState.messages.isEmpty()) {
                     ChatEmptyState(
+                        userDisplayName = userDisplayName,
                         onPasteLink = {
                             val clip = readClipboard(context)
                             if (clip.isNotBlank()) {
@@ -229,11 +233,11 @@ fun AiChatScreen(
                 }
             }
 
-            // Airy elevated pill composer
+            // Flush, sleek pill composer with zero extra keyboard gap
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = if (isImeVisible) 6.dp else 9.dp)
             ) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -357,10 +361,16 @@ fun AiChatScreen(
 
 @Composable
 private fun ChatEmptyState(
+    userDisplayName: String?,
     onPasteLink: () -> Unit,
     onPromptClick: (String) -> Unit,
     onFocusNumber: () -> Unit
 ) {
+    val greetingTitle = if (!userDisplayName.isNullOrBlank()) {
+        "Hi $userDisplayName,\nhow can I help?"
+    } else {
+        "How can I help today?"
+    }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -371,7 +381,7 @@ private fun ChatEmptyState(
         Surface(
             shape = RoundedCornerShape(22.dp),
             color = MaterialTheme.colorScheme.surface,
-            shadowElevation = 3.dp
+            shadowElevation = 4.dp
         ) {
             Box(modifier = Modifier.padding(5.dp)) {
                 Image(
@@ -388,7 +398,7 @@ private fun ChatEmptyState(
         Spacer(modifier = Modifier.height(16.dp))
 
         Text(
-            text = "How can I help today?",
+            text = greetingTitle,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,

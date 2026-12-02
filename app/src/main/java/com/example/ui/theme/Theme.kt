@@ -10,16 +10,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
-    primary = BrandCobaltLight,
-    onPrimary = Color(0xFF071630),
-    primaryContainer = BrandCobaltSoftDark,
-    onPrimaryContainer = Color(0xFFDBEAFE),
-    secondary = Color(0xFF34D399),
-    onSecondary = Color(0xFF042219),
-    secondaryContainer = BrandMintSoftDark,
-    onSecondaryContainer = Color(0xFFD1FAE5),
-    tertiary = Color(0xFF818CF8),
-    onTertiary = Color(0xFF141236),
+    primary = BrandAurora,
+    onPrimary = Color(0xFF042622),
+    primaryContainer = BrandEmeraldSoftDark,
+    onPrimaryContainer = Color(0xFFCCFBF1),
+    secondary = BrandAmberLight,
+    onSecondary = Color(0xFF2B1902),
+    secondaryContainer = BrandAmberSoftDark,
+    onSecondaryContainer = Color(0xFFFDE68A),
+    tertiary = Color(0xFF34D399),
+    onTertiary = Color(0xFF032319),
     background = MatteBgDark,
     onBackground = NeutralTextPrimaryDark,
     surface = MatteSurfaceDark,
@@ -28,7 +28,7 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = NeutralTextSecondaryDark,
     surfaceContainerLow = MatteSurfaceDark,
     surfaceContainer = MatteSurfaceElevatedDark,
-    surfaceContainerHigh = Color(0xFF1B2947),
+    surfaceContainerHigh = Color(0xFF1A2C29),
     outline = MatteDividerDark,
     outlineVariant = MatteDividerDark,
     error = Color(0xFFF87171),
@@ -38,15 +38,15 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = BrandCobalt,
+    primary = BrandEmerald,
     onPrimary = Color.White,
-    primaryContainer = BrandCobaltSoftLight,
-    onPrimaryContainer = BrandCobaltDeep,
-    secondary = BrandMint,
+    primaryContainer = BrandEmeraldSoftLight,
+    onPrimaryContainer = BrandEmeraldDeep,
+    secondary = BrandAmber,
     onSecondary = Color.White,
-    secondaryContainer = BrandMintSoftLight,
-    onSecondaryContainer = Color(0xFF065F46),
-    tertiary = BrandIndigo,
+    secondaryContainer = BrandAmberSoftLight,
+    onSecondaryContainer = Color(0xFF92400E),
+    tertiary = BrandMint,
     onTertiary = Color.White,
     background = PaperBgLight,
     onBackground = NeutralTextPrimaryLight,
@@ -56,7 +56,7 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = NeutralTextSecondaryLight,
     surfaceContainerLow = PaperSurfaceLight,
     surfaceContainer = PaperSurfaceElevatedLight,
-    surfaceContainerHigh = Color(0xFFEAF0F9),
+    surfaceContainerHigh = Color(0xFFE9F0EC),
     outline = PaperDividerLight,
     outlineVariant = PaperDividerLight,
     error = ErrorRed,
@@ -67,9 +67,9 @@ private val LightColorScheme = lightColorScheme(
 
 val StudioShapes = Shapes(
     small = RoundedCornerShape(12.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
-    extraLarge = RoundedCornerShape(28.dp)
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(30.dp)
 )
 
 @Composable

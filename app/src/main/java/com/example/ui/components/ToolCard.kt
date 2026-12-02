@@ -131,7 +131,7 @@ fun PlatformLauncherIcon(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .clickable(onClick = onClick)
+            .bouncyClickable(scaleDown = 0.94f, onClick = onClick)
             .padding(vertical = 10.dp, horizontal = 4.dp)
             .testTag("platform_tile_${spec.id.routeKey}"),
         horizontalAlignment = Alignment.CenterHorizontally,

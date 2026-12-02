@@ -137,6 +137,21 @@ jobs:
             echo "bundled=false" >> "${GITHUB_OUTPUT}"
           fi
 
+      - name: Restore optional Telegram secrets into .env
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_CHAT_ID:-}" ]]; then
+            {
+              echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}"
+              echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}"
+            } > .env
+            echo "Configured Telegram BuildConfig secrets from GitHub Actions secrets."
+          fi
+
       - name: Build debug APK and AAB
         shell: bash
         run: gradle :app:assembleDebug :app:bundleDebug --stacktrace --no-daemon

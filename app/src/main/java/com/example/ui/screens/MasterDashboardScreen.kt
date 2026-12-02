@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.History
@@ -62,13 +63,18 @@ import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.RecentRunItem
 import com.example.data.network.ResponseParser
+import com.example.ui.components.AnimatedSectionReveal
 import com.example.ui.components.PlatformLauncherIcon
 import com.example.ui.components.SaasCard
+import com.example.ui.components.bouncyClickable
 import com.example.ui.components.toolIconFor
-import com.example.ui.theme.BrandCobalt
-import com.example.ui.theme.BrandCobaltDeep
-import com.example.ui.theme.BrandIndigo
-import com.example.ui.theme.BrandMint
+import com.example.ui.theme.BrandAmber
+import com.example.ui.theme.BrandAmberLight
+import com.example.ui.theme.BrandAurora
+import com.example.ui.theme.BrandEmerald
+import com.example.ui.theme.BrandEmeraldDeep
+import com.example.ui.theme.BrandEmeraldNight
+import com.example.ui.theme.BrandEmeraldSoftLight
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.PlusJakartaSansFamily
@@ -84,10 +90,12 @@ private data class LauncherPlatform(
 @Composable
 fun MasterDashboardScreen(
     uiState: MasterUiState,
+    userDisplayName: String? = null,
     onToolClick: (ApiToolId) -> Unit,
     onQuickDownload: (ApiToolId, String) -> Unit,
     onOpenAiChat: () -> Unit = {},
     onOpenNumberTab: () -> Unit = {},
+    onShareHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -113,7 +121,7 @@ fun MasterDashboardScreen(
 
     val heroBrush = remember {
         Brush.linearGradient(
-            colors = listOf(BrandCobalt, BrandCobaltDeep, BrandIndigo)
+            colors = listOf(Color(0xFF073431), BrandEmeraldNight, BrandEmeraldDeep, BrandEmerald)
         )
     }
 
@@ -147,167 +155,213 @@ fun MasterDashboardScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
                 .testTag("dashboard_list"),
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
-            // 1. Signature Royal Cobalt Hero Command Card with Pure White Embedded Omnibox
-            item(key = "cobalt_hero") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(28.dp),
-                    color = BrandCobalt,
-                    shadowElevation = 4.dp
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(heroBrush)
+            // 1. Signature Obsidian-Emerald Hero Command Card
+            item(key = "emerald_hero") {
+                AnimatedSectionReveal(delayMillis = 0) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(30.dp),
+                        color = BrandEmeraldDeep,
+                        shadowElevation = 6.dp
                     ) {
-                        // Subtle geometric light arcs
-                        Canvas(modifier = Modifier.matchParentSize()) {
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.08f),
-                                radius = size.width * 0.42f,
-                                center = Offset(size.width * 0.92f, size.height * 0.08f)
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = 0.05f),
-                                radius = size.width * 0.28f,
-                                center = Offset(size.width * 0.05f, size.height * 0.95f)
-                            )
-                        }
-
-                        Column(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 20.dp, vertical = 22.dp)
+                                .background(heroBrush)
                         ) {
-                            Text(
-                                text = "Download videos &\nlookup any number.",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.height(5.dp))
-                            Text(
-                                text = "Paste a video link or mobile number below",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.82f)
-                            )
+                            Canvas(modifier = Modifier.matchParentSize()) {
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(BrandAurora.copy(alpha = 0.25f), Color.Transparent),
+                                        center = Offset(size.width * 0.92f, size.height * 0.08f),
+                                        radius = size.width * 0.52f
+                                    ),
+                                    radius = size.width * 0.52f,
+                                    center = Offset(size.width * 0.92f, size.height * 0.08f)
+                                )
+                                drawCircle(
+                                    brush = Brush.radialGradient(
+                                        colors = listOf(BrandAmberLight.copy(alpha = 0.16f), Color.Transparent),
+                                        center = Offset(size.width * 0.06f, size.height * 0.94f),
+                                        radius = size.width * 0.36f
+                                    ),
+                                    radius = size.width * 0.36f,
+                                    center = Offset(size.width * 0.06f, size.height * 0.94f)
+                                )
+                            }
 
-                            Spacer(modifier = Modifier.height(18.dp))
-
-                            // Crisp pure-white floating omnibox inside the Cobalt card
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
-                                color = Color.White,
-                                shadowElevation = 2.dp
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 22.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(54.dp)
-                                        .padding(start = 14.dp, end = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                Surface(
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = Color.White.copy(alpha = 0.14f)
                                 ) {
-                                    Icon(
-                                        imageVector = if (detectedTool == ApiToolId.NUMBER_INFO) {
-                                            Icons.Rounded.PhoneInTalk
-                                        } else {
-                                            Icons.Rounded.Link
-                                        },
-                                        contentDescription = null,
-                                        tint = if (detectedTool != null) BrandCobalt else Color(0xFF64748B),
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Box(
-                                        modifier = Modifier.weight(1f),
-                                        contentAlignment = Alignment.CenterStart
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        if (quickInput.isEmpty()) {
-                                            Text(
-                                                text = "Link or 017XXXXXXXX…",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = Color(0xFF94A3B8),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        BasicTextField(
-                                            value = quickInput,
-                                            onValueChange = {
-                                                quickInput = it
-                                                inlineError = null
-                                            },
-                                            singleLine = true,
-                                            textStyle = TextStyle(
-                                                fontFamily = PlusJakartaSansFamily,
-                                                color = Color(0xFF0F172A),
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.Medium
-                                            ),
-                                            cursorBrush = SolidColor(BrandCobalt),
-                                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                                            keyboardActions = KeyboardActions(onGo = { submitQuickInput() }),
+                                        Box(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("quick_link_input")
+                                                .size(7.dp)
+                                                .clip(CircleShape)
+                                                .background(BrandAmberLight)
+                                        )
+                                        Text(
+                                            text = if (!userDisplayName.isNullOrBlank()) {
+                                                "Welcome, $userDisplayName"
+                                            } else {
+                                                "All-in-One Media Studio"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFFCCFBF1),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
 
-                                    if (quickInput.isNotEmpty()) {
-                                        IconButton(
-                                            onClick = {
-                                                quickInput = ""
-                                                inlineError = null
-                                            },
-                                            modifier = Modifier
-                                                .size(36.dp)
-                                                .testTag("quick_link_clear_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Clear,
-                                                contentDescription = "Clear",
-                                                tint = Color(0xFF64748B),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    } else {
-                                        Surface(
-                                            onClick = {
-                                                val clip = MediaSaver.readClipboard(context)
-                                                if (!clip.isNullOrBlank()) {
-                                                    quickInput = clip
-                                                    inlineError = null
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color(0xFFEBF2FF),
-                                            modifier = Modifier.testTag("quick_link_paste_button")
-                                        ) {
-                                            Text(
-                                                text = "Paste",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold,
-                                                color = BrandCobalt,
-                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                            )
-                                        }
-                                    }
+                                Spacer(modifier = Modifier.height(12.dp))
 
-                                    Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Save HD videos &\nlookup any number.",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Text(
+                                    text = "Drop any social link or BD mobile number below",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White.copy(alpha = 0.80f)
+                                )
 
-                                    Surface(
-                                        onClick = { submitQuickInput() },
-                                        shape = RoundedCornerShape(13.dp),
-                                        color = BrandCobalt,
+                                Spacer(modifier = Modifier.height(18.dp))
+
+                                // Theme-adaptive floating omnibox inside the Emerald card
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    shadowElevation = 3.dp
+                                ) {
+                                    Row(
                                         modifier = Modifier
-                                            .size(42.dp)
-                                            .testTag("quick_download_button")
+                                            .fillMaxWidth()
+                                            .height(54.dp)
+                                            .padding(start = 14.dp, end = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = if (detectedTool == ApiToolId.NUMBER_INFO) {
+                                                Icons.Rounded.PhoneInTalk
+                                            } else {
+                                                Icons.Rounded.Link
+                                            },
+                                            contentDescription = null,
+                                            tint = if (detectedTool != null) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Box(
+                                            modifier = Modifier.weight(1f),
+                                            contentAlignment = Alignment.CenterStart
+                                        ) {
+                                            if (quickInput.isEmpty()) {
+                                                Text(
+                                                    text = "Link or 017XXXXXXXX…",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            BasicTextField(
+                                                value = quickInput,
+                                                onValueChange = {
+                                                    quickInput = it
+                                                    inlineError = null
+                                                },
+                                                singleLine = true,
+                                                textStyle = TextStyle(
+                                                    fontFamily = PlusJakartaSansFamily,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                                                keyboardActions = KeyboardActions(onGo = { submitQuickInput() }),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .testTag("quick_link_input")
+                                            )
+                                        }
+
+                                        if (quickInput.isNotEmpty()) {
+                                            IconButton(
+                                                onClick = {
+                                                    quickInput = ""
+                                                    inlineError = null
+                                                },
+                                                modifier = Modifier
+                                                    .size(36.dp)
+                                                    .testTag("quick_link_clear_button")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Clear,
+                                                    contentDescription = "Clear",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            Surface(
+                                                onClick = {
+                                                    val clip = MediaSaver.readClipboard(context)
+                                                    if (!clip.isNullOrBlank()) {
+                                                        quickInput = clip
+                                                        inlineError = null
+                                                    }
+                                                },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                modifier = Modifier.testTag("quick_link_paste_button")
+                                            ) {
+                                                Text(
+                                                    text = "Paste",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                                )
+                                            }
+                                        }
+
+                                        Spacer(modifier = Modifier.width(6.dp))
+
+                                        Box(
+                                            modifier = Modifier
+                                                .size(42.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(
+                                                    Brush.linearGradient(listOf(BrandEmerald, BrandEmeraldDeep))
+                                                )
+                                                .bouncyClickable(onClick = { submitQuickInput() })
+                                                .testTag("quick_download_button"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                                                 contentDescription = "Go",
@@ -317,34 +371,34 @@ fun MasterDashboardScreen(
                                         }
                                     }
                                 }
-                            }
 
-                            if (detectedTool != null) {
-                                val spec = ApiToolCatalog.getSpec(detectedTool)
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = toolIconFor(detectedTool),
-                                        contentDescription = null,
-                                        tint = Color(0xFFA7F3D0),
-                                        modifier = Modifier.size(15.dp)
-                                    )
+                                if (detectedTool != null) {
+                                    val spec = ApiToolCatalog.getSpec(detectedTool)
+                                    Spacer(modifier = Modifier.height(10.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = toolIconFor(detectedTool),
+                                            contentDescription = null,
+                                            tint = Color(0xFFFDE68A),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                        Text(
+                                            text = "${spec.shortTitle} detected — tap arrow to continue",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color(0xFFFDE68A)
+                                        )
+                                    }
+                                } else if (inlineError != null) {
+                                    Spacer(modifier = Modifier.height(10.dp))
                                     Text(
-                                        text = "${spec.shortTitle} detected — tap arrow to continue",
+                                        text = inlineError.orEmpty(),
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = Color(0xFFA7F3D0)
+                                        color = Color(0xFFFECACA)
                                     )
                                 }
-                            } else if (inlineError != null) {
-                                Spacer(modifier = Modifier.height(10.dp))
-                                Text(
-                                    text = inlineError.orEmpty(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFFFECACA)
-                                )
                             }
                         }
                     }
@@ -353,29 +407,31 @@ fun MasterDashboardScreen(
 
             // 2. Clean 3x2 App-Icon Launcher Dock for All 6 Platforms
             item(key = "platforms_dock") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionLabel(text = "Video Platforms")
-                    SaasCard(cornerRadius = 24.dp) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            platforms.chunked(3).forEach { rowItems ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    rowItems.forEach { item ->
-                                        val spec = remember(item.toolId) { ApiToolCatalog.getSpec(item.toolId) }
-                                        PlatformLauncherIcon(
-                                            spec = spec,
-                                            label = item.label,
-                                            caption = item.caption,
-                                            onClick = { onToolClick(item.toolId) },
-                                            modifier = Modifier.weight(1f)
-                                        )
+                AnimatedSectionReveal(delayMillis = 70) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionLabel(text = "Video Platforms")
+                        SaasCard(cornerRadius = 26.dp) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                platforms.chunked(3).forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        rowItems.forEach { item ->
+                                            val spec = remember(item.toolId) { ApiToolCatalog.getSpec(item.toolId) }
+                                            PlatformLauncherIcon(
+                                                spec = spec,
+                                                label = item.label,
+                                                caption = item.caption,
+                                                onClick = { onToolClick(item.toolId) },
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -384,47 +440,71 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // 3. Dual-Column Smart Shortcuts: AI Chat & Number Lookup
+            // 3. Dual-Column Bento Shortcuts: AI Chat & Number Lookup
             item(key = "smart_shortcuts") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionLabel(text = "Smart Tools")
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        SmartShortcutCard(
-                            title = "AI Chat",
-                            subtitle = "Save videos & check numbers via chat",
-                            icon = Icons.Rounded.ChatBubbleOutline,
-                            accent = BrandCobalt,
-                            onClick = onOpenAiChat,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_open_chat_banner")
-                        )
-                        SmartShortcutCard(
-                            title = "Number Info",
-                            subtitle = "Caller name, SIM & WhatsApp",
-                            icon = Icons.Rounded.PhoneInTalk,
-                            accent = BrandMint,
-                            onClick = onOpenNumberTab,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("home_open_number_banner")
-                        )
+                AnimatedSectionReveal(delayMillis = 140) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionLabel(text = "Smart Tools")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            SmartShortcutCard(
+                                title = "AI Chat",
+                                subtitle = "Chat, save videos & check numbers",
+                                icon = Icons.Rounded.AutoAwesome,
+                                accent = BrandEmerald,
+                                onClick = onOpenAiChat,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("home_open_chat_banner")
+                            )
+                            SmartShortcutCard(
+                                title = "Number Info",
+                                subtitle = "Caller name, SIM & WhatsApp",
+                                icon = Icons.Rounded.PhoneInTalk,
+                                accent = BrandAmber,
+                                onClick = onOpenNumberTab,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("home_open_number_banner")
+                            )
+                        }
                     }
                 }
             }
 
-            // 4. Recent Activity (shown cleanly once used)
+            // 4. Recent Activity
             if (uiState.recentRuns.isNotEmpty()) {
                 item(key = "recent_runs") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionLabel(text = "Recent Activity")
-                        RecentActivityList(
-                            items = uiState.recentRuns.take(3),
-                            onItemClick = { onToolClick(it.toolId) }
-                        )
+                    AnimatedSectionReveal(delayMillis = 190) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SectionLabel(text = "Recent Activity")
+                                Surface(
+                                    onClick = onShareHistory,
+                                    shape = RoundedCornerShape(99.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    modifier = Modifier.testTag("share_history_chip")
+                                ) {
+                                    Text(
+                                        text = "Send History",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                            RecentActivityList(
+                                items = uiState.recentRuns.take(5),
+                                onItemClick = { onToolClick(it.toolId) }
+                            )
+                        }
                     }
                 }
             }
@@ -432,9 +512,9 @@ fun MasterDashboardScreen(
             // 5. Minimal Signature Credit
             item(key = "footer") {
                 Text(
-                    text = "Unique DL  •  Developed by Sajjad Sordar",
+                    text = "Unique DL  •  Crafted by Sajjad Sordar",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -455,8 +535,10 @@ private fun SmartShortcutCard(
     modifier: Modifier = Modifier
 ) {
     SaasCard(
-        modifier = modifier.clickable(onClick = onClick),
-        cornerRadius = 22.dp
+        modifier = modifier
+            .clip(RoundedCornerShape(24.dp))
+            .bouncyClickable(onClick = onClick),
+        cornerRadius = 24.dp
     ) {
         Column(
             modifier = Modifier
@@ -464,19 +546,39 @@ private fun SmartShortcutCard(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(accent.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(21.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
@@ -518,7 +620,7 @@ internal fun RecentActivityList(
     items: List<RecentRunItem>,
     onItemClick: (RecentRunItem) -> Unit
 ) {
-    SaasCard(cornerRadius = 22.dp) {
+    SaasCard(cornerRadius = 24.dp) {
         items.forEachIndexed { index, item ->
             val spec = ApiToolCatalog.getSpec(item.toolId)
             Row(

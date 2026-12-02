@@ -4,13 +4,16 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,16 +21,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -55,7 +63,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -72,8 +82,11 @@ import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
 import com.example.ui.components.DeveloperProfileDialog
+import com.example.ui.components.EditDisplayNameDialog
+import com.example.ui.components.HistoryReportDialog
 import com.example.ui.components.LiveDateTimeBar
 import com.example.ui.components.SplashIntroOverlay
+import com.example.ui.components.WelcomeNameOverlay
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NumberLookupHubScreen
@@ -81,6 +94,7 @@ import com.example.ui.screens.ToolDetailScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.SRMasterKitTheme
 import com.example.ui.viewmodel.AiChatViewModel
+import com.example.ui.viewmodel.DisplayNameState
 import com.example.ui.viewmodel.MasterViewModel
 import com.example.util.configureAppCheck
 
@@ -130,11 +144,18 @@ private fun UniqueDlApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val chatUiState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
+    val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(true) }
+
+    val userDisplayName = (displayNameState as? DisplayNameState.Saved)?.name
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val isTopLevel = TopLevelDestination.entries.any { it.route == currentRoute }
+    val isOnChat = currentRoute == TopLevelDestination.AI_CHAT.route
+
+    val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
 
     val navigateToTool: (ApiToolId) -> Unit = { toolId ->
         navController.navigate("tool/${toolId.routeKey}") {
@@ -155,13 +176,18 @@ private fun UniqueDlApp(
     Box(modifier = Modifier.fillMaxSize()) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavRail = maxWidth >= 720.dp
+            // Hide bottom bar while typing in Chat so the composer sits flush right above the keyboard
+            val showBottomBar = !useNavRail && isTopLevel && !(isOnChat && isImeVisible)
 
             Scaffold(
                 modifier = Modifier.fillMaxSize(),
                 containerColor = MaterialTheme.colorScheme.background,
-                contentWindowInsets = WindowInsets.safeDrawing,
+                // Apply only top/horizontal safe insets here so IME padding is never double-applied in Chat
+                contentWindowInsets = WindowInsets.statusBars
+                    .union(WindowInsets.displayCutout)
+                    .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 bottomBar = {
-                    if (!useNavRail && isTopLevel) {
+                    if (showBottomBar) {
                         StudioBottomTabBar(
                             currentRoute = currentRoute,
                             onSelect = navigateTopLevel
@@ -202,7 +228,9 @@ private fun UniqueDlApp(
                             .fillMaxHeight()
                     ) {
                         LiveDateTimeBar(
+                            userDisplayName = userDisplayName,
                             isDarkMode = isDarkMode,
+                            onEditName = viewModel::openEditNameDialog,
                             onToggleTheme = viewModel::toggleDarkMode,
                             onOpenAbout = viewModel::openDeveloperDialog
                         )
@@ -213,15 +241,16 @@ private fun UniqueDlApp(
                                 startDestination = TopLevelDestination.DOWNLOAD.route,
                                 modifier = Modifier.fillMaxSize(),
                                 enterTransition = {
-                                    fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+                                    fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing))
                                 },
                                 exitTransition = {
-                                    fadeOut(animationSpec = tween(110, easing = FastOutSlowInEasing))
+                                    fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
                                 }
                             ) {
                                 composable(TopLevelDestination.DOWNLOAD.route) {
                                     MasterDashboardScreen(
                                         uiState = uiState,
+                                        userDisplayName = userDisplayName,
                                         onToolClick = navigateToTool,
                                         onQuickDownload = { toolId, link ->
                                             viewModel.updateToolInput(toolId, link)
@@ -237,13 +266,16 @@ private fun UniqueDlApp(
                                         },
                                         onOpenNumberTab = {
                                             navigateTopLevel(TopLevelDestination.NUMBER_INFO)
-                                        }
+                                        },
+                                        onShareHistory = viewModel::openHistoryReportDialog
                                     )
                                 }
 
                                 composable(TopLevelDestination.AI_CHAT.route) {
                                     AiChatScreen(
                                         uiState = chatUiState,
+                                        userDisplayName = userDisplayName,
+                                        isImeVisible = isImeVisible,
                                         onInputChange = aiChatViewModel::updateInput,
                                         onSend = aiChatViewModel::sendMessage,
                                         onRetry = aiChatViewModel::retryMessage,
@@ -272,20 +304,23 @@ private fun UniqueDlApp(
                                     arguments = listOf(navArgument("toolKey") { type = NavType.StringType }),
                                     enterTransition = {
                                         slideInHorizontally(
-                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
-                                            animationSpec = tween(180, easing = FastOutSlowInEasing)
+                                            initialOffsetX = { fullWidth -> fullWidth / 4 },
+                                            animationSpec = spring(
+                                                dampingRatio = 0.85f,
+                                                stiffness = Spring.StiffnessMediumLow
+                                            )
                                         ) + fadeIn(animationSpec = tween(180))
                                     },
                                     exitTransition = {
                                         fadeOut(animationSpec = tween(120))
                                     },
                                     popEnterTransition = {
-                                        fadeIn(animationSpec = tween(140))
+                                        fadeIn(animationSpec = tween(150))
                                     },
                                     popExitTransition = {
                                         slideOutHorizontally(
-                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
-                                            animationSpec = tween(160, easing = FastOutSlowInEasing)
+                                            targetOffsetX = { fullWidth -> fullWidth / 4 },
+                                            animationSpec = tween(170, easing = FastOutSlowInEasing)
                                         ) + fadeOut(animationSpec = tween(140))
                                     }
                                 ) { entry ->
@@ -296,25 +331,32 @@ private fun UniqueDlApp(
                                     val extra = uiState.toolExtraParams[toolId] ?: spec.defaultExtraParam.orEmpty()
                                     val state = uiState.toolStates[toolId] ?: ToolExecutionState.Idle
 
-                                    ToolDetailScreen(
-                                        toolId = toolId,
-                                        inputText = input,
-                                        extraParamText = extra,
-                                        executionState = state,
-                                        onBack = { navController.popBackStack() },
-                                        onInputChange = { viewModel.updateToolInput(toolId, it) },
-                                        onExtraParamChange = { viewModel.updateToolExtraParam(toolId, it) },
-                                        onExecute = { viewModel.executeTool(toolId) },
-                                        onClearResult = { viewModel.clearToolResult(toolId) },
-                                        onSwitchTool = { targetTool, link ->
-                                            viewModel.updateToolInput(targetTool, link)
-                                            viewModel.executeTool(targetTool, link)
-                                            navController.navigate("tool/${targetTool.routeKey}") {
-                                                popUpTo("tool/${toolId.routeKey}") { inclusive = true }
-                                                launchSingleTop = true
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .navigationBarsPadding()
+                                            .imePadding()
+                                    ) {
+                                        ToolDetailScreen(
+                                            toolId = toolId,
+                                            inputText = input,
+                                            extraParamText = extra,
+                                            executionState = state,
+                                            onBack = { navController.popBackStack() },
+                                            onInputChange = { viewModel.updateToolInput(toolId, it) },
+                                            onExtraParamChange = { viewModel.updateToolExtraParam(toolId, it) },
+                                            onExecute = { viewModel.executeTool(toolId) },
+                                            onClearResult = { viewModel.clearToolResult(toolId) },
+                                            onSwitchTool = { targetTool, link ->
+                                                viewModel.updateToolInput(targetTool, link)
+                                                viewModel.executeTool(targetTool, link)
+                                                navController.navigate("tool/${targetTool.routeKey}") {
+                                                    popUpTo("tool/${toolId.routeKey}") { inclusive = true }
+                                                    launchSingleTop = true
+                                                }
                                             }
-                                        }
-                                    )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -323,7 +365,14 @@ private fun UniqueDlApp(
             }
         }
 
-        // Animated UDL Logo Launch Splash Intro — unmounts completely once finished
+        // First-launch display name setup shown once after splash until saved
+        if (!showSplash && displayNameState is DisplayNameState.Unset) {
+            WelcomeNameOverlay(
+                onConfirmName = viewModel::saveUserDisplayName
+            )
+        }
+
+        // Animated Obsidian-Emerald Splash Intro
         if (showSplash) {
             SplashIntroOverlay(
                 onFinished = { showSplash = false }
@@ -331,18 +380,35 @@ private fun UniqueDlApp(
         }
     }
 
+    EditDisplayNameDialog(
+        visible = uiState.showEditNameDialog,
+        currentName = userDisplayName.orEmpty(),
+        onDismiss = viewModel::closeEditNameDialog,
+        onSave = viewModel::saveUserDisplayName
+    )
+
     DeveloperProfileDialog(
         visible = uiState.showDeveloperDialog,
         isDarkMode = isDarkMode,
         totalExecutions = uiState.totalExecutions,
         onDismiss = viewModel::closeDeveloperDialog,
-        onToggleDarkMode = viewModel::toggleDarkMode
+        onToggleDarkMode = viewModel::toggleDarkMode,
+        onOpenHistoryReport = viewModel::openHistoryReportDialog
+    )
+
+    HistoryReportDialog(
+        visible = uiState.showHistoryReportDialog,
+        isSending = uiState.isSendingReport,
+        statusMessage = uiState.reportStatusMessage,
+        succeeded = uiState.reportSucceeded,
+        buildPreview = viewModel::buildHistoryReportPreview,
+        onSend = viewModel::sendConfirmedHistoryReport,
+        onDismiss = viewModel::closeHistoryReportDialog
     )
 }
 
 /**
- * Crisp, airy M3 docked navigation bar with Royal Cobalt active pill indicator.
- * Respects system navigation bar insets cleanly across gesture and 3-button nav.
+ * Spring-animated M3 docked navigation bar with Botanical Emerald active indicator pill.
  */
 @Composable
 private fun StudioBottomTabBar(
@@ -352,7 +418,7 @@ private fun StudioBottomTabBar(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 4.dp
+        shadowElevation = 6.dp
     ) {
         Column(
             modifier = Modifier
@@ -366,14 +432,36 @@ private fun StudioBottomTabBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TopLevelDestination.entries.forEach { dest ->
                     val selected = currentRoute == dest.route
-                    val activeTint = MaterialTheme.colorScheme.primary
-                    val inactiveTint = MaterialTheme.colorScheme.onSurfaceVariant
+                    val pillColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                        animationSpec = tween(200),
+                        label = "nav_pill_color"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        animationSpec = tween(200),
+                        label = "nav_icon_tint"
+                    )
+                    val iconScale by animateFloatAsState(
+                        targetValue = if (selected) 1.08f else 1f,
+                        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+                        label = "nav_icon_scale"
+                    )
+
                     Surface(
                         onClick = { onSelect(dest) },
                         modifier = Modifier
@@ -389,11 +477,7 @@ private fun StudioBottomTabBar(
                         ) {
                             Surface(
                                 shape = RoundedCornerShape(99.dp),
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    Color.Transparent
-                                }
+                                color = pillColor
                             ) {
                                 Box(
                                     modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
@@ -402,8 +486,13 @@ private fun StudioBottomTabBar(
                                     Icon(
                                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
                                         contentDescription = dest.label,
-                                        tint = if (selected) activeTint else inactiveTint,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = contentColor,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            }
                                     )
                                 }
                             }
@@ -412,7 +501,7 @@ private fun StudioBottomTabBar(
                                 text = dest.label,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) activeTint else inactiveTint,
+                                color = contentColor,
                                 maxLines = 1
                             )
                         }

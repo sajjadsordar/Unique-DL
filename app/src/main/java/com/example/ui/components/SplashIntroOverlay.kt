@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -37,48 +38,58 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.BrandCobalt
-import com.example.ui.theme.BrandCobaltDeep
-import com.example.ui.theme.BrandIndigo
+import com.example.ui.theme.BrandAmberLight
+import com.example.ui.theme.BrandAurora
+import com.example.ui.theme.BrandEmerald
+import com.example.ui.theme.BrandEmeraldDeep
+import com.example.ui.theme.BrandEmeraldNight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Clean Royal Cobalt atmospheric launch splash with framed UDL emblem.
- * Unmounts cleanly once finished.
+ * Obsidian-Emerald aurora launch splash with expanding geometric halo ring and spring UDL emblem.
  */
 @Composable
 fun SplashIntroOverlay(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val logoScale = remember { Animatable(0.84f) }
+    val logoScale = remember { Animatable(0.76f) }
     val logoAlpha = remember { Animatable(0f) }
+    val haloProgress = remember { Animatable(0.35f) }
     val textAlpha = remember { Animatable(0f) }
-    val textOffsetY = remember { Animatable(12f) }
+    val textOffsetY = remember { Animatable(18f) }
     val overlayAlpha = remember { Animatable(1f) }
 
     val splashGradient = remember {
         Brush.linearGradient(
-            colors = listOf(BrandCobalt, BrandCobaltDeep, BrandIndigo)
+            colors = listOf(Color(0xFF062926), BrandEmeraldNight, BrandEmeraldDeep, BrandEmerald)
         )
     }
 
     LaunchedEffect(Unit) {
-        launch { logoAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
+        launch { logoAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
         launch {
             logoScale.animateTo(
                 1f,
-                spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+                spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
             )
         }
         launch {
-            delay(100L)
-            launch { textAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
-            launch { textOffsetY.animateTo(0f, tween(240, easing = FastOutSlowInEasing)) }
+            haloProgress.animateTo(1.25f, tween(780, easing = FastOutSlowInEasing))
         }
-        delay(820L)
-        overlayAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+        launch {
+            delay(110L)
+            launch { textAlpha.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
+            launch {
+                textOffsetY.animateTo(
+                    0f,
+                    spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                )
+            }
+        }
+        delay(860L)
+        overlayAlpha.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -90,17 +101,40 @@ fun SplashIntroOverlay(
             .testTag("splash_intro_overlay"),
         contentAlignment = Alignment.Center
     ) {
-        // Subtle architectural light arcs in background
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width * 0.5f, size.height * 0.44f)
+            val progress = haloProgress.value
+            val ringAlpha = (1.3f - progress).coerceIn(0f, 0.35f)
+
             drawCircle(
-                color = Color.White.copy(alpha = 0.06f),
-                radius = size.minDimension * 0.55f,
-                center = Offset(size.width * 0.85f, size.height * 0.15f)
+                brush = Brush.radialGradient(
+                    colors = listOf(BrandAurora.copy(alpha = 0.24f), Color.Transparent),
+                    center = Offset(size.width * 0.85f, size.height * 0.14f),
+                    radius = size.minDimension * 0.75f
+                ),
+                radius = size.minDimension * 0.75f,
+                center = Offset(size.width * 0.85f, size.height * 0.14f)
             )
             drawCircle(
-                color = Color.White.copy(alpha = 0.04f),
-                radius = size.minDimension * 0.45f,
-                center = Offset(size.width * 0.12f, size.height * 0.85f)
+                brush = Brush.radialGradient(
+                    colors = listOf(BrandAmberLight.copy(alpha = 0.14f), Color.Transparent),
+                    center = Offset(size.width * 0.14f, size.height * 0.84f),
+                    radius = size.minDimension * 0.55f
+                ),
+                radius = size.minDimension * 0.55f,
+                center = Offset(size.width * 0.14f, size.height * 0.84f)
+            )
+            drawCircle(
+                color = BrandAurora.copy(alpha = ringAlpha),
+                radius = size.minDimension * 0.24f * progress,
+                center = center,
+                style = Stroke(width = 2.5.dp.toPx())
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = ringAlpha * 0.6f),
+                radius = size.minDimension * 0.36f * progress,
+                center = center,
+                style = Stroke(width = 1.dp.toPx())
             )
         }
 
@@ -110,11 +144,11 @@ fun SplashIntroOverlay(
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
             Surface(
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(30.dp),
                 color = Color.White,
-                shadowElevation = 10.dp,
+                shadowElevation = 14.dp,
                 modifier = Modifier
-                    .size(96.dp)
+                    .size(98.dp)
                     .graphicsLayer {
                         scaleX = logoScale.value
                         scaleY = logoScale.value
@@ -133,12 +167,12 @@ fun SplashIntroOverlay(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(22.dp))
+                            .clip(RoundedCornerShape(24.dp))
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -153,24 +187,30 @@ fun SplashIntroOverlay(
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Video Saver • Number Lookup • AI",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.82f)
-                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = Color.White.copy(alpha = 0.14f)
+                ) {
+                    Text(
+                        text = "Media Saver  •  AI Chat  •  Lookup",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFFCCFBF1),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
+                    )
+                }
             }
         }
 
         Text(
-            text = "Developed by Sajjad Sordar",
+            text = "Crafted by Sajjad Sordar",
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Medium,
-            letterSpacing = 0.4.sp,
+            letterSpacing = 0.5.sp,
             color = Color.White.copy(alpha = 0.72f),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 36.dp)
+                .padding(bottom = 38.dp)
                 .graphicsLayer { alpha = textAlpha.value }
         )
     }

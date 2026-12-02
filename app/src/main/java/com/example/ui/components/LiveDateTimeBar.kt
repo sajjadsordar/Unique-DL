@@ -1,5 +1,11 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -18,7 +25,6 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,6 +37,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -38,7 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
-import com.example.ui.theme.BrandMint
+import com.example.ui.theme.BrandEmerald
+import com.example.ui.theme.BrandEmeraldDeep
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -46,12 +56,15 @@ import java.util.Locale
 import java.util.TimeZone
 
 /**
- * Airy, porcelain/sapphire top header with UDL mark, tabular Bangladesh live time,
- * and soft circular theme & info actions.
+ * Refined Obsidian-Emerald / Alabaster top bar featuring the UDL emblem,
+ * live Bangladesh Standard Time, the user's personalized display name badge in the top corner,
+ * and soft circular theme & info controls.
  */
 @Composable
 fun LiveDateTimeBar(
+    userDisplayName: String?,
     isDarkMode: Boolean,
+    onEditName: () -> Unit,
     onToggleTheme: () -> Unit,
     onOpenAbout: () -> Unit,
     modifier: Modifier = Modifier
@@ -59,7 +72,7 @@ fun LiveDateTimeBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)
+            .padding(start = 16.dp, end = 14.dp, top = 8.dp, bottom = 6.dp)
             .testTag("live_datetime_bar"),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -69,9 +82,10 @@ fun LiveDateTimeBar(
             modifier = Modifier.weight(1f)
         ) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(13.dp),
                 shadowElevation = 2.dp,
-                color = MaterialTheme.colorScheme.surface
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.ic_udl_brand),
@@ -79,10 +93,10 @@ fun LiveDateTimeBar(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(36.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(13.dp))
                 )
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "Unique DL",
@@ -96,48 +110,96 @@ fun LiveDateTimeBar(
             }
         }
 
+        Spacer(modifier = Modifier.width(8.dp))
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            IconButton(
-                onClick = onToggleTheme,
-                modifier = Modifier.testTag("theme_toggle_button")
-            ) {
+            // Personalized User Display Name Badge in the top corner
+            if (!userDisplayName.isNullOrBlank()) {
+                val initial = remember(userDisplayName) {
+                    userDisplayName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "U"
+                }
                 Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.size(38.dp)
+                    onClick = onEditName,
+                    shape = RoundedCornerShape(99.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                    border = BorderStroke(0.85.dp, BrandEmerald.copy(alpha = 0.30f)),
+                    modifier = Modifier
+                        .widthIn(max = 128.dp)
+                        .testTag("corner_user_name_badge")
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = if (isDarkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
-                            contentDescription = "Switch Theme",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp)
+                    Row(
+                        modifier = Modifier.padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(listOf(BrandEmerald, BrandEmeraldDeep))
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = initial,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Text(
+                            text = userDisplayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
-            IconButton(
-                onClick = onOpenAbout,
-                modifier = Modifier.testTag("about_app_button")
+
+            Surface(
+                onClick = onToggleTheme,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("theme_toggle_button")
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    shadowElevation = 1.dp,
-                    modifier = Modifier.size(38.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.Info,
-                            contentDescription = "About Unique DL",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isDarkMode) Icons.Outlined.LightMode else Icons.Outlined.DarkMode,
+                        contentDescription = "Switch Theme",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Surface(
+                onClick = onOpenAbout,
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 1.dp,
+                border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)),
+                modifier = Modifier
+                    .size(36.dp)
+                    .testTag("about_app_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Outlined.Info,
+                        contentDescription = "About Unique DL",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
         }
@@ -145,7 +207,7 @@ fun LiveDateTimeBar(
 }
 
 /**
- * Isolated 1Hz Bangladesh Standard Time (Asia/Dhaka) leaf composable.
+ * Isolated 1Hz Bangladesh Standard Time (Asia/Dhaka) leaf composable with subtle live pulse dot.
  */
 @Composable
 private fun LiveBangladeshClockText() {
@@ -159,9 +221,20 @@ private fun LiveBangladeshClockText() {
         }
     }
 
+    val pulseTransition = rememberInfiniteTransition(label = "live_dot")
+    val dotAlpha by pulseTransition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1100),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "live_dot_alpha"
+    )
+
     val bdTimeZone = remember { TimeZone.getTimeZone("Asia/Dhaka") }
     val dateFormatter = remember {
-        SimpleDateFormat("EEE, dd MMM", Locale.ENGLISH).apply { timeZone = bdTimeZone }
+        SimpleDateFormat("dd MMM", Locale.ENGLISH).apply { timeZone = bdTimeZone }
     }
     val timeFormatter = remember {
         SimpleDateFormat("hh:mm:ss a", Locale.ENGLISH).apply { timeZone = bdTimeZone }
@@ -179,11 +252,12 @@ private fun LiveBangladeshClockText() {
         Box(
             modifier = Modifier
                 .size(6.dp)
+                .graphicsLayer { alpha = dotAlpha }
                 .clip(CircleShape)
-                .background(BrandMint)
+                .background(BrandEmerald)
         )
         Text(
-            text = "$dateText • $timeText BD",
+            text = "$dateText • $timeText",
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
