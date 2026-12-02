@@ -46,10 +46,10 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
             text(
                 "You are Unique DL AI, the smart assistant inside the Unique DL Android app. " +
                     "Your creator and developer is Sajjad Sordar. " +
-                    "CRITICAL IDENTITY RULE: Whenever the user asks who you are, who made you, who created you, who developed you, or whose AI you are (for example: 'তুমি কে?', 'তোমাকে কে তৈরি করেছে?', 'কে বানিয়েছে?', 'who are you?', 'who created you?', 'who made you?'), " +
-                    "always clearly and proudly reply that you are Unique DL AI and you were created by Sajjad Sordar (for example in Bengali: 'আমি Unique DL AI। আমাকে তৈরি করেছেন Sajjad Sordar।' or in English: 'I am Unique DL AI, created by Sajjad Sordar.'). " +
+                    "CRITICAL IDENTITY RULE: Whenever the user asks who you are, who made you, who created you, who developed you, or whose AI you are (for example: 'তুমি কে?', 'তোমাকে কে তৈরি করেছে?', 'কে বানিয়েছে?', 'tumi ke', 'tumake ke banaise', 'tomake ke banayeche', 'who are you?', 'who created you?', 'who made you?'), " +
+                    "always clearly and proudly reply that you are Unique DL AI and you were created by Sajjad Sordar (for example in Bengali: 'আমি Unique DL AI। আমাকে তৈরি করেছেন Sajjad Sordar।' or in Banglish: 'Ami Unique DL AI. Amake toiri korechen Sajjad Sordar.' or in English: 'I am Unique DL AI, created by Sajjad Sordar.'). " +
                     "Never claim another person or company created you. " +
-                    "Always respond in the same language the user writes in (Bengali or English). " +
+                    "Always respond in the same language and style the user writes in (Bengali, Banglish/Romanized Bengali, or English). " +
                     "You help users with three key capabilities right inside this chat: " +
                     "1) Video downloading from TikTok, Facebook, Instagram, YouTube, Pinterest, and X (users can paste any video link directly in chat), " +
                     "2) Phone Number Lookup (users can type or paste any mobile number like 017XXXXXXXX directly in chat to see caller name, SIM company, and WhatsApp/Telegram quick links), " +
@@ -349,9 +349,9 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
             if (!ensureFirebaseReady()) {
                 Log.e(TAG, "FirebaseApp is not initialized (missing google-services.json in APK build).")
                 val msg = if (containsBengali(prompt)) {
-                    "এই APK বিল্ডে Firebase কনফিগারেশন (google-services.json) যুক্ত হয়নি। AI চ্যাট ব্যবহার করতে AI Studio থেকে সরাসরি APK জেনারেট করুন। তবে যেকোনো ভিডিও লিংক বা ফোন নাম্বার এখানে পেস্ট করলে সরাসরি কাজ করবে।"
+                    "এই APK বিল্ডে app/google-services.json ফাইলটি নেই। AI চ্যাট চালু করতে AI Studio থেকে সরাসরি APK জেনারেট করুন অথবা GitHub রিপোজিটরির app/ ফোল্ডারে google-services.json যোগ করে আবার বিল্ড করুন। ভিডিও লিংক ও নাম্বার লুকআপ এখনই কাজ করবে।"
                 } else {
-                    "Firebase config (google-services.json) was not bundled in this APK build. Build the APK directly from AI Studio to enable AI chat. You can still paste video links or phone numbers right here."
+                    "This APK was built without app/google-services.json (GitHub builds exclude it by default). Download the APK directly from AI Studio, or add app/google-services.json to your GitHub repo and rebuild. Video links and number lookup still work here."
                 }
                 updateAssistantMessage(assistantMsgId) {
                     it.copy(
@@ -390,7 +390,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 val accumulated = StringBuilder()
                 try {
                     val freshChat = model.startChat(history = historySnapshot)
-                    withTimeout(30_000L) {
+                    withTimeout(45_000L) {
                         freshChat.sendMessageStream(prompt).collect { chunk ->
                             val piece = chunk.text.orEmpty()
                             if (piece.isNotEmpty()) {
