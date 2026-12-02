@@ -43,8 +43,6 @@ class MasterApiRepository {
         private const val BROWSER_USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
-        private const val DEFAULT_GETFVIDO_TOKEN =
-            "06a6d1a813079b04b7fa934badfd752ac4fa57776e9ada6580609dad2436ddfe"
     }
 
     suspend fun executeTool(
@@ -66,18 +64,305 @@ class MasterApiRepository {
 
         val startTime = System.currentTimeMillis()
         try {
-            // Specialized multi-stage resilient execution for YouTube Video & Audio Downloader
-            if (toolId == ApiToolId.YT_VIDEO_DL) {
-                return@withContext executeYouTubeDownload(trimmedInput, extraParam?.trim(), startTime)
+            when (toolId) {
+                ApiToolId.YT_VIDEO_DL -> {
+                    return@withContext executeYouTubeDownload(trimmedInput, extraParam?.trim(), startTime)
+                }
+                ApiToolId.TIKTOK_DL -> {
+                    return@withContext executeTikTokDownload(trimmedInput, startTime)
+                }
+                ApiToolId.FACEBOOK_DL -> {
+                    return@withContext executeFacebookDownload(trimmedInput, startTime)
+                }
+                ApiToolId.INSTAGRAM_DL -> {
+                    return@withContext executeInstagramDownload(trimmedInput, startTime)
+                }
+                else -> {
+                    val initialRequest = buildRequest(toolId, trimmedInput, extraParam?.trim())
+                    executeSingleRequest(toolId, initialRequest, trimmedInput, startTime)
+                }
             }
-
-            val initialRequest = buildRequest(toolId, trimmedInput, extraParam?.trim())
-            executeSingleRequest(toolId, initialRequest, trimmedInput, startTime)
         } catch (e: Exception) {
             Result.failure(
                 IOException(e.localizedMessage ?: "Network error. Check your internet connection.", e)
             )
         }
+    }
+
+    /**
+     * 3-API resilient TikTok download pipeline (replaces previous trendsee endpoint):
+     * 1. POST https://postowl.io/api/free-tools/video-downloader  {"platform":"tiktok","url":"..."}
+     * 2. GET  https://tikwm.com/api/?url=<encoded_url>
+     * 3. POST https://tikdown.com/api/extract.php                 {"url":"..."}
+     */
+    private fun executeTikTokDownload(
+        tiktokUrl: String,
+        startTime: Long
+    ): Result<ToolResponseResult> {
+        var lastError: Throwable? = null
+        val requests = listOf(
+            buildPostOwlTikTokRequest(tiktokUrl),
+            buildTikWmRequest(tiktokUrl),
+            buildTikDownRequest(tiktokUrl)
+        )
+
+        for (req in requests) {
+            val attempt = runCatching {
+                executeSingleRequest(ApiToolId.TIKTOK_DL, req, tiktokUrl, startTime)
+            }
+            val outcome = attempt.getOrNull()
+            if (outcome != null && !hasNoDownloadableMedia(outcome, allowImages = false)) {
+                return outcome
+            }
+            lastError = attempt.exceptionOrNull() ?: outcome?.exceptionOrNull() ?: lastError
+        }
+
+        return Result.failure(
+            IOException(
+                lastError?.localizedMessage
+                    ?: "Could not fetch downloadable TikTok video. Make sure the video is public and try again."
+            )
+        )
+    }
+
+    /**
+     * 3-API resilient Facebook download pipeline (2 new APIs + existing fdown.isuru.eu.org):
+     * 1. POST https://fbsave.io/api/facebook/fetch      {"url":"..."}
+     * 2. POST https://fbdown.blog/get.php               url=<url>
+     * 3. POST https://fdown.isuru.eu.org/download       {"url":"...","quality":"best"}
+     */
+    private fun executeFacebookDownload(
+        fbUrl: String,
+        startTime: Long
+    ): Result<ToolResponseResult> {
+        var lastError: Throwable? = null
+        val requests = listOf(
+            buildFbSaveRequest(fbUrl),
+            buildFbDownBlogRequest(fbUrl),
+            buildFdownIsuruRequest(fbUrl)
+        )
+
+        for (req in requests) {
+            val attempt = runCatching {
+                executeSingleRequest(ApiToolId.FACEBOOK_DL, req, fbUrl, startTime)
+            }
+            val outcome = attempt.getOrNull()
+            if (outcome != null && !hasNoDownloadableMedia(outcome, allowImages = false)) {
+                return outcome
+            }
+            lastError = attempt.exceptionOrNull() ?: outcome?.exceptionOrNull() ?: lastError
+        }
+
+        return Result.failure(
+            IOException(
+                lastError?.localizedMessage
+                    ?: "Could not fetch downloadable Facebook video. Make sure the post or reel is public and try again."
+            )
+        )
+    }
+
+    /**
+     * 2-API resilient Instagram download pipeline (new 2-step guard_token API + existing instadl.org):
+     * 1. getinsaver.com 2-step:
+     *    Step 1: POST download-handler.php (action=guard_token) -> obtain guard_token
+     *    Step 2: POST download-handler.php (url=<url>&guard_token=<token>) -> download URLs
+     * 2. Existing fallback: POST https://www.instadl.org/api/download  {"url":"..."}
+     */
+    private fun executeInstagramDownload(
+        instaUrl: String,
+        startTime: Long
+    ): Result<ToolResponseResult> {
+        var lastError: Throwable? = null
+
+        // Stage 1: getinsaver.com 2-step guard_token flow
+        val guardAttempt = runCatching {
+            val token = fetchGetInsaverGuardToken()
+            if (!token.isNullOrBlank()) {
+                val dlReq = buildGetInsaverDownloadRequest(instaUrl, token)
+                executeSingleRequest(ApiToolId.INSTAGRAM_DL, dlReq, instaUrl, startTime)
+            } else {
+                null
+            }
+        }
+        val guardOutcome = guardAttempt.getOrNull()
+        if (guardOutcome != null && !hasNoDownloadableMedia(guardOutcome, allowImages = true)) {
+            return guardOutcome
+        }
+        lastError = guardAttempt.exceptionOrNull() ?: guardOutcome?.exceptionOrNull() ?: lastError
+
+        // Stage 2: Existing instadl.org fallback
+        val fallbackAttempt = runCatching {
+            val fallbackReq = buildInstaDlRequest(instaUrl)
+            executeSingleRequest(ApiToolId.INSTAGRAM_DL, fallbackReq, instaUrl, startTime)
+        }
+        val fallbackOutcome = fallbackAttempt.getOrNull()
+        if (fallbackOutcome != null && !hasNoDownloadableMedia(fallbackOutcome, allowImages = true)) {
+            return fallbackOutcome
+        }
+        lastError = fallbackAttempt.exceptionOrNull() ?: fallbackOutcome?.exceptionOrNull() ?: lastError
+
+        return Result.failure(
+            IOException(
+                lastError?.localizedMessage
+                    ?: "Could not fetch downloadable Instagram media. Make sure the post or reel is public and try again."
+            )
+        )
+    }
+
+    private fun buildPostOwlTikTokRequest(inputUrl: String): Request {
+        val payload = JSONObject()
+            .put("platform", "tiktok")
+            .put("url", inputUrl)
+            .toString()
+        return Request.Builder()
+            .url("https://postowl.io/api/free-tools/video-downloader")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://postowl.io")
+            .header("Referer", "https://postowl.io/")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    private fun buildTikWmRequest(inputUrl: String): Request {
+        val httpUrl = "https://tikwm.com/api/".toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("url", inputUrl)
+            .build()
+        return Request.Builder()
+            .url(httpUrl)
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Referer", "https://tikwm.com/")
+            .get()
+            .build()
+    }
+
+    private fun buildTikDownRequest(inputUrl: String): Request {
+        val payload = JSONObject()
+            .put("url", inputUrl)
+            .toString()
+        return Request.Builder()
+            .url("https://tikdown.com/api/extract.php")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://tikdown.com")
+            .header("Referer", "https://tikdown.com/")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    private fun buildFbSaveRequest(inputUrl: String): Request {
+        val payload = JSONObject()
+            .put("url", inputUrl)
+            .toString()
+        return Request.Builder()
+            .url("https://fbsave.io/api/facebook/fetch")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://fbsave.io")
+            .header("Referer", "https://fbsave.io/")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    private fun buildFbDownBlogRequest(inputUrl: String): Request {
+        val formBody = FormBody.Builder()
+            .add("url", inputUrl)
+            .build()
+        return Request.Builder()
+            .url("https://fbdown.blog/get.php")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, text/html, */*")
+            .header("Origin", "https://fbdown.blog")
+            .header("Referer", "https://fbdown.blog/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(formBody)
+            .build()
+    }
+
+    private fun buildFdownIsuruRequest(inputUrl: String): Request {
+        val payload = JSONObject()
+            .put("url", inputUrl)
+            .put("quality", "best")
+            .toString()
+        return Request.Builder()
+            .url("https://fdown.isuru.eu.org/download")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://fdown.isuru.eu.org")
+            .header("Referer", "https://fdown.isuru.eu.org/")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    private fun fetchGetInsaverGuardToken(): String? {
+        val formBody = FormBody.Builder()
+            .add("action", "guard_token")
+            .build()
+        val req = Request.Builder()
+            .url("https://getinsaver.com/wp-content/themes/twentytwentyfive/download-handler.php")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://getinsaver.com")
+            .header("Referer", "https://getinsaver.com/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(formBody)
+            .build()
+
+        return client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use null
+            val raw = resp.body?.string()?.trim().orEmpty()
+            if (raw.isBlank()) return@use null
+            extractGuardToken(raw)
+        }
+    }
+
+    private fun extractGuardToken(raw: String): String? {
+        // 1. Standard JSON payload: {"guard_token":"..."} or {"token":"..."} or {"data":{"guard_token":"..."}}
+        val obj = runCatching { JSONObject(raw) }.getOrNull()
+        if (obj != null) {
+            val direct = obj.optString("guard_token", "")
+                .ifBlank { obj.optString("token", "") }
+                .ifBlank { obj.optJSONObject("data")?.optString("guard_token", "").orEmpty() }
+                .ifBlank { obj.optJSONObject("data")?.optString("token", "").orEmpty() }
+            if (direct.isNotBlank()) return direct.trim()
+        }
+        // 2. Pattern matching dotted guard token (e.g. 1796201780.5c174623abc2509a.79bda0c6...)
+        val tokenRegex = Regex("""\b\d{9,13}\.[a-fA-F0-9]{8,}\.[a-fA-F0-9]{16,}\b""")
+        tokenRegex.find(raw)?.value?.let { return it }
+
+        // 3. Fallback if endpoint returns raw token string directly
+        val cleaned = raw.trim().trim('"', '\'')
+        return cleaned.takeIf { it.length in 16..256 && !it.contains('<') && !it.contains(' ') }
+    }
+
+    private fun buildGetInsaverDownloadRequest(inputUrl: String, guardToken: String): Request {
+        val formBody = FormBody.Builder()
+            .add("url", inputUrl)
+            .add("guard_token", guardToken)
+            .build()
+        return Request.Builder()
+            .url("https://getinsaver.com/wp-content/themes/twentytwentyfive/download-handler.php")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, text/html, */*")
+            .header("Origin", "https://getinsaver.com")
+            .header("Referer", "https://getinsaver.com/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(formBody)
+            .build()
+    }
+
+    private fun buildInstaDlRequest(inputUrl: String): Request {
+        val payload = JSONObject().put("url", inputUrl).toString()
+        return Request.Builder()
+            .url("https://www.instadl.org/api/download")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://www.instadl.org")
+            .header("Referer", "https://www.instadl.org/")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
     }
 
     /**
@@ -600,31 +885,18 @@ class MasterApiRepository {
             .build()
     }
 
-    private fun hasNoDownloadableMedia(outcome: Result<ToolResponseResult>): Boolean {
+    private fun hasNoDownloadableMedia(
+        outcome: Result<ToolResponseResult>,
+        allowImages: Boolean = false
+    ): Boolean {
         if (outcome.isFailure) return true
         val res = outcome.getOrNull() ?: return true
-        return res.mediaLinks.none { it.type != MediaType.IMAGE }
-    }
-
-    private fun fetchFreshGetfvidoToken(): String? {
-        return runCatching {
-            val pageReq = Request.Builder()
-                .url("https://getfvido.com/")
-                .header("User-Agent", BROWSER_USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml,*/*")
-                .get()
-                .build()
-            client.newCall(pageReq).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
-                val html = resp.body?.string().orEmpty()
-                val patterns = listOf(
-                    Regex("""name=["']token["'][^>]*value=["']([a-zA-Z0-9_-]{16,128})["']""", RegexOption.IGNORE_CASE),
-                    Regex("""value=["']([a-zA-Z0-9_-]{16,128})["'][^>]*name=["']token["']""", RegexOption.IGNORE_CASE),
-                    Regex("""id=["']token["'][^>]*value=["']([a-zA-Z0-9_-]{16,128})["']""", RegexOption.IGNORE_CASE)
-                )
-                patterns.firstNotNullOfOrNull { p -> p.find(html)?.groupValues?.getOrNull(1) }
-            }
-        }.getOrNull()
+        val hasVideoOrAudio = res.mediaLinks.any { it.type != MediaType.IMAGE }
+        return if (allowImages) {
+            !hasVideoOrAudio && res.imageUrls.isEmpty()
+        } else {
+            !hasVideoOrAudio
+        }
     }
 
     private fun executeSingleRequest(
@@ -710,22 +982,6 @@ class MasterApiRepository {
         }
     }
 
-    private fun buildFacebookRequest(input: String, token: String): Request {
-        val formBody = FormBody.Builder()
-            .add("url", input)
-            .add("token", token)
-            .build()
-        return Request.Builder()
-            .url("https://getfvido.com/wp-json/aio-dl/video-data/")
-            .header("User-Agent", BROWSER_USER_AGENT)
-            .header("Accept", "application/json, text/plain, */*")
-            .header("Origin", "https://getfvido.com")
-            .header("Referer", "https://getfvido.com/")
-            .header("X-Requested-With", "XMLHttpRequest")
-            .post(formBody)
-            .build()
-    }
-
     private fun buildRequest(toolId: ApiToolId, input: String, extraParam: String?): Request {
         val baseHeaders = Request.Builder()
             .header("User-Agent", BROWSER_USER_AGENT)
@@ -737,41 +993,11 @@ class MasterApiRepository {
                 buildYouTubeResolveRequest(input, mode)
             }
 
-            // TikTok Video Download API (tools.trendsee.io — JSON)
-            ApiToolId.TIKTOK_DL -> {
-                val payload = JSONObject().put("url", input).toString()
-                baseHeaders
-                    .url("https://tools.trendsee.io/api/tiktok/download")
-                    .header("Origin", "https://tools.trendsee.io")
-                    .header("Referer", "https://tools.trendsee.io/")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-            }
+            ApiToolId.TIKTOK_DL -> buildPostOwlTikTokRequest(input)
 
-            // Facebook Video Download API (fdown.isuru.eu.org — JSON url + quality)
-            ApiToolId.FACEBOOK_DL -> {
-                val payload = JSONObject()
-                    .put("url", input)
-                    .put("quality", "best")
-                    .toString()
-                baseHeaders
-                    .url("https://fdown.isuru.eu.org/download")
-                    .header("Origin", "https://fdown.isuru.eu.org")
-                    .header("Referer", "https://fdown.isuru.eu.org/")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-            }
+            ApiToolId.FACEBOOK_DL -> buildFbSaveRequest(input)
 
-            // Instagram Video Download API
-            ApiToolId.INSTAGRAM_DL -> {
-                val payload = JSONObject().put("url", input).toString()
-                baseHeaders
-                    .url("https://www.instadl.org/api/download")
-                    .header("Origin", "https://www.instadl.org")
-                    .header("Referer", "https://www.instadl.org/")
-                    .post(payload.toRequestBody(JSON_MEDIA_TYPE))
-                    .build()
-            }
+            ApiToolId.INSTAGRAM_DL -> buildInstaDlRequest(input)
 
             // YT Banner Download API
             ApiToolId.YT_BANNER -> {

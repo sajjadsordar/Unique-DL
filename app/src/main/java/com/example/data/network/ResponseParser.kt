@@ -956,7 +956,10 @@ object ResponseParser {
             lowerKey.contains("download") || lowerKey == "dl" || lowerKey == "dlink" ||
             lowerKey == "href" || lowerKey == "src" || lowerKey == "play" ||
             lowerKey == "hdplay" || lowerKey == "wmplay" || lowerKey == "file" ||
-            lowerKey == "stream" || lowerKey == "path" || lowerKey == "video" || lowerKey == "audio"
+            lowerKey == "stream" || lowerKey == "path" || lowerKey == "video" ||
+            lowerKey == "audio" || lowerKey == "music" || lowerKey == "hd" ||
+            lowerKey == "sd" || lowerKey == "mp4" || lowerKey == "mp3" ||
+            lowerKey == "cover" || lowerKey == "origin_cover" || lowerKey == "thumbnail"
         if (!isUrlField || t.contains(' ') || t.length < 2) return false
         val lowerVal = t.lowercase(Locale.US)
         return t.startsWith("/") || t.startsWith("./") || t.startsWith("?") ||
@@ -983,7 +986,13 @@ object ResponseParser {
         val uri = runCatching { URI(url) }.getOrNull()
         val host = uri?.host?.lowercase(Locale.US).orEmpty()
         val path = uri?.path.orEmpty().trimEnd('/')
-        if (host.endsWith("lmnx9.shop") && path.isEmpty() && uri?.query.isNullOrBlank()) {
+        val downloaderHomeHosts = setOf(
+            "lmnx9.shop", "tikwm.com", "www.tikwm.com", "tikdown.com", "www.tikdown.com",
+            "postowl.io", "www.postowl.io", "fbsave.io", "www.fbsave.io",
+            "fbdown.blog", "www.fbdown.blog", "getinsaver.com", "www.getinsaver.com",
+            "instadl.org", "www.instadl.org", "fdown.isuru.eu.org"
+        )
+        if (host in downloaderHomeHosts && path.isEmpty() && uri?.query.isNullOrBlank()) {
             return false
         }
         if (host == "t.me" || host == "telegram.me") {
@@ -1003,12 +1012,13 @@ object ResponseParser {
         val lower = url.lowercase(Locale.US)
         return lower.contains(".mp4") || lower.contains(".mp3") ||
             lower.contains(".jpg") || lower.contains(".png") || lower.contains(".webp") ||
-            lower.contains("download") || lower.contains("dl=") ||
+            lower.contains("download") || lower.contains("dl=") || lower.contains("get.php") ||
+            lower.contains("download-handler.php") || lower.contains("scontent") ||
             lower.contains("twimg.com") || lower.contains("pinimg.com") ||
             lower.contains("googlevideo") || lower.contains("fbcdn") ||
             lower.contains("tiktokcdn") || lower.contains("tiktokv.com") ||
-            lower.contains("cdninstagram") || lower.contains("ytimg") ||
-            lower.contains("googleusercontent")
+            lower.contains("tikwm.com/video") || lower.contains("cdninstagram") ||
+            lower.contains("ytimg") || lower.contains("googleusercontent")
     }
 
     private fun inferQuality(source: String): String {

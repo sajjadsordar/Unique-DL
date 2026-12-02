@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.PhoneInTalk
 import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -70,23 +72,34 @@ import com.example.data.model.ToolExecutionState
 import com.example.ui.components.DeveloperProfileDialog
 import com.example.ui.components.LiveDateTimeBar
 import com.example.ui.components.SplashIntroOverlay
+import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NumberLookupHubScreen
 import com.example.ui.screens.ToolDetailScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.SRMasterKitTheme
+import com.example.ui.viewmodel.AiChatViewModel
 import com.example.ui.viewmodel.MasterViewModel
+import com.example.util.configureAppCheck
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // STEP 1: Configure Firebase App Check with launch intent before any UI or Firebase calls
+        configureAppCheck(this, intent)
+
         enableEdgeToEdge()
         setContent {
             val viewModel: MasterViewModel = viewModel()
+            val aiChatViewModel: AiChatViewModel = viewModel()
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
             SRMasterKitTheme(darkTheme = isDarkMode) {
-                UniqueDlApp(viewModel = viewModel)
+                UniqueDlApp(
+                    viewModel = viewModel,
+                    aiChatViewModel = aiChatViewModel
+                )
             }
         }
     }
@@ -99,6 +112,7 @@ private enum class TopLevelDestination(
     val unselectedIcon: ImageVector
 ) {
     DOWNLOAD("download", "Download", Icons.Rounded.Download, Icons.Outlined.Download),
+    AI_CHAT("ai_chat", "AI Chat", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     YOUTUBE("youtube", "YouTube", Icons.Rounded.PlayCircle, Icons.Outlined.PlayCircle),
     NUMBER_INFO("number_info", "Number", Icons.Rounded.PhoneInTalk, Icons.Outlined.PhoneInTalk)
 }
@@ -106,9 +120,13 @@ private enum class TopLevelDestination(
 private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
 
 @Composable
-private fun UniqueDlApp(viewModel: MasterViewModel) {
+private fun UniqueDlApp(
+    viewModel: MasterViewModel,
+    aiChatViewModel: AiChatViewModel
+) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val chatUiState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
@@ -211,6 +229,16 @@ private fun UniqueDlApp(viewModel: MasterViewModel) {
                                         onOpenNumberTab = {
                                             navigateTopLevel(TopLevelDestination.NUMBER_INFO)
                                         }
+                                    )
+                                }
+
+                                composable(TopLevelDestination.AI_CHAT.route) {
+                                    AiChatScreen(
+                                        uiState = chatUiState,
+                                        onInputChange = aiChatViewModel::updateInput,
+                                        onSend = aiChatViewModel::sendMessage,
+                                        onRetry = aiChatViewModel::retryMessage,
+                                        onClearChat = aiChatViewModel::clearChat
                                     )
                                 }
 
@@ -328,8 +356,8 @@ private fun StudioBottomTabBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TopLevelDestination.entries.forEach { dest ->
@@ -343,7 +371,7 @@ private fun StudioBottomTabBar(
                         onClick = { onSelect(dest) },
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .height(54.dp)
                             .testTag("nav_item_${dest.route}"),
                         shape = RoundedCornerShape(14.dp),
                         color = if (selected) {
@@ -352,10 +380,10 @@ private fun StudioBottomTabBar(
                             Color.Transparent
                         }
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxSize(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
                             Icon(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
@@ -363,12 +391,13 @@ private fun StudioBottomTabBar(
                                 tint = contentColor,
                                 modifier = Modifier.size(20.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.height(3.dp))
                             Text(
                                 text = dest.label,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = contentColor
+                                color = contentColor,
+                                maxLines = 1
                             )
                         }
                     }
