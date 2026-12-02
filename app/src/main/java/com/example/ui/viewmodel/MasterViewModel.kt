@@ -32,13 +32,17 @@ data class MasterUiState(
     val toolInputs: Map<ApiToolId, String> = emptyMap(),
     val toolExtraParams: Map<ApiToolId, String> = emptyMap(),
     val recentRuns: List<RecentRunItem> = emptyList(),
+    val toolUsageCounts: Map<ApiToolId, Int> = emptyMap(),
     val showDeveloperDialog: Boolean = false,
     val showEditNameDialog: Boolean = false,
     val showHistoryReportDialog: Boolean = false,
     val isSendingReport: Boolean = false,
     val reportStatusMessage: String? = null,
     val reportSucceeded: Boolean = false,
-    val totalExecutions: Int = 0
+    val totalExecutions: Int = 0,
+    val aiChatCount: Int = 0,
+    val totalActiveSeconds: Long = 0L,
+    val lastActiveAtMillis: Long = 0L
 )
 
 class MasterViewModel(application: Application) : AndroidViewModel(application) {
@@ -56,6 +60,8 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(MasterUiState())
     val uiState: StateFlow<MasterUiState> = _uiState.asStateFlow()
 
+    private var unsavedActiveSeconds: Long = 0L
+
     init {
         viewModelScope.launch {
             preferences.userDisplayName.collect { saved ->
@@ -63,6 +69,20 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
                     DisplayNameState.Unset
                 } else {
                     DisplayNameState.Saved(saved)
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.activitySnapshot.collect { snapshot ->
+                _uiState.update { state ->
+                    state.copy(
+                        recentRuns = snapshot.recentRuns,
+                        toolUsageCounts = snapshot.toolUsageCounts,
+                        totalExecutions = snapshot.totalExecutions,
+                        aiChatCount = snapshot.aiChatCount,
+                        totalActiveSeconds = snapshot.totalActiveSeconds + unsavedActiveSeconds,
+                        lastActiveAtMillis = snapshot.lastActiveAtMillis
+                    )
                 }
             }
         }
@@ -109,17 +129,20 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun buildHistoryReportPreview(note: String): String {
         val userName = (_displayNameState.value as? DisplayNameState.Saved)?.name
+        val state = _uiState.value
         return telegramReportClient.buildPreviewText(
             userDisplayName = userName,
-            recentRuns = _uiState.value.recentRuns,
-            optionalNote = note
+            recentRuns = state.recentRuns,
+            optionalNote = note,
+            totalActiveSeconds = state.totalActiveSeconds,
+            aiChatCount = state.aiChatCount
         )
     }
 
     fun sendConfirmedHistoryReport(note: String) {
         if (_uiState.value.isSendingReport) return
         val userName = (_displayNameState.value as? DisplayNameState.Saved)?.name
-        val snapshot = _uiState.value.recentRuns
+        val state = _uiState.value
 
         _uiState.update {
             it.copy(
@@ -132,8 +155,10 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val result = telegramReportClient.sendHistoryReport(
                 userDisplayName = userName,
-                recentRuns = snapshot,
-                optionalNote = note
+                recentRuns = state.recentRuns,
+                optionalNote = note,
+                totalActiveSeconds = state.totalActiveSeconds,
+                aiChatCount = state.aiChatCount
             )
             result.fold(
                 onSuccess = {
@@ -159,8 +184,51 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun onForegroundSecondTick() {
+        unsavedActiveSeconds += 1L
+        _uiState.update { it.copy(totalActiveSeconds = it.totalActiveSeconds + 1L) }
+        if (unsavedActiveSeconds >= 15L) {
+            flushActiveTime()
+        }
+    }
+
+    fun flushActiveTime() {
+        val delta = unsavedActiveSeconds
+        if (delta <= 0L) return
+        unsavedActiveSeconds = 0L
+        viewModelScope.launch {
+            preferences.addActiveSeconds(delta)
+        }
+    }
+
+    fun recordAiChatInteraction() {
+        val now = System.currentTimeMillis()
+        _uiState.update {
+            it.copy(
+                aiChatCount = it.aiChatCount + 1,
+                lastActiveAtMillis = now
+            )
+        }
+        viewModelScope.launch {
+            preferences.recordAiChatMessage()
+        }
+    }
+
     fun clearHistory() {
-        _uiState.update { it.copy(recentRuns = emptyList()) }
+        unsavedActiveSeconds = 0L
+        _uiState.update {
+            it.copy(
+                recentRuns = emptyList(),
+                toolUsageCounts = emptyMap(),
+                totalExecutions = 0,
+                aiChatCount = 0,
+                totalActiveSeconds = 0L,
+                lastActiveAtMillis = 0L
+            )
+        }
+        viewModelScope.launch {
+            preferences.clearActivityHistory()
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -216,7 +284,6 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
             val result = repository.executeTool(toolId, input, extraParam)
             result.fold(
                 onSuccess = { response ->
-                    val newCount = _uiState.value.totalExecutions + 1
                     val recent = RecentRunItem(
                         id = System.currentTimeMillis(),
                         toolId = toolId,
@@ -225,12 +292,18 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
                         isSuccess = response.httpStatus in 200..299
                     )
                     _uiState.update { state ->
+                        val updatedCounts = state.toolUsageCounts.toMutableMap().apply {
+                            this[toolId] = (this[toolId] ?: 0) + 1
+                        }
                         state.copy(
                             toolStates = state.toolStates + (toolId to ToolExecutionState.Success(response)),
-                            recentRuns = (listOf(recent) + state.recentRuns).take(12),
-                            totalExecutions = newCount
+                            recentRuns = (listOf(recent) + state.recentRuns).take(25),
+                            toolUsageCounts = updatedCounts,
+                            totalExecutions = state.totalExecutions + 1,
+                            lastActiveAtMillis = recent.id
                         )
                     }
+                    preferences.recordToolRun(recent)
                 },
                 onFailure = { err ->
                     val recent = RecentRunItem(
@@ -241,15 +314,22 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
                         isSuccess = false
                     )
                     _uiState.update { state ->
+                        val updatedCounts = state.toolUsageCounts.toMutableMap().apply {
+                            this[toolId] = (this[toolId] ?: 0) + 1
+                        }
                         state.copy(
                             toolStates = state.toolStates + (
                                 toolId to ToolExecutionState.Error(
                                     message = err.localizedMessage ?: "Request failed. Please try again."
                                 )
                             ),
-                            recentRuns = (listOf(recent) + state.recentRuns).take(12)
+                            recentRuns = (listOf(recent) + state.recentRuns).take(25),
+                            toolUsageCounts = updatedCounts,
+                            totalExecutions = state.totalExecutions + 1,
+                            lastActiveAtMillis = recent.id
                         )
                     }
+                    preferences.recordToolRun(recent)
                 }
             )
         }
@@ -268,5 +348,10 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             preferences.setDarkMode(next)
         }
+    }
+
+    override fun onCleared() {
+        flushActiveTime()
+        super.onCleared()
     }
 }

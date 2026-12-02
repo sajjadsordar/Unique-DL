@@ -157,13 +157,6 @@ fun NumberLookupHubScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("number_lookup_input"),
-                            placeholder = {
-                                Text(
-                                    text = "Enter phone number (e.g. 017XXXXXXXX)",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
-                                )
-                            },
                             leadingIcon = {
                                 Icon(
                                     imageVector = Icons.Rounded.Phone,

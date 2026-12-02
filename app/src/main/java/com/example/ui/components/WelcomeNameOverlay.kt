@@ -87,7 +87,7 @@ fun WelcomeNameOverlay(
 
     val bgBrush = remember {
         Brush.verticalGradient(
-            colors = listOf(Color(0xFF062523), BrandEmeraldNight, Color(0xFF071312))
+            colors = listOf(Color(0xFF0A0B0E), Color(0xFF2A080F), Color(0xFF0D0E12))
         )
     }
 
@@ -106,7 +106,7 @@ fun WelcomeNameOverlay(
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(BrandAurora.copy(alpha = 0.22f), Color.Transparent),
+                    colors = listOf(BrandAurora.copy(alpha = 0.24f), Color.Transparent),
                     center = Offset(size.width * 0.85f, size.height * 0.16f),
                     radius = size.minDimension * 0.7f
                 ),
@@ -115,7 +115,7 @@ fun WelcomeNameOverlay(
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(BrandAmberLight.copy(alpha = 0.14f), Color.Transparent),
+                    colors = listOf(Color(0xFFCBD5E1).copy(alpha = 0.12f), Color.Transparent),
                     center = Offset(size.width * 0.12f, size.height * 0.82f),
                     radius = size.minDimension * 0.55f
                 ),

@@ -10,16 +10,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val DarkColorScheme = darkColorScheme(
-    primary = BrandAurora,
-    onPrimary = Color(0xFF042622),
-    primaryContainer = BrandEmeraldSoftDark,
-    onPrimaryContainer = Color(0xFFCCFBF1),
-    secondary = BrandAmberLight,
-    onSecondary = Color(0xFF2B1902),
-    secondaryContainer = BrandAmberSoftDark,
-    onSecondaryContainer = Color(0xFFFDE68A),
-    tertiary = Color(0xFF34D399),
-    onTertiary = Color(0xFF032319),
+    primary = BrandCrimsonGlow,
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = BrandCrimsonSoftDark,
+    onPrimaryContainer = Color(0xFFFFD6DA),
+    secondary = BrandSilver,
+    onSecondary = Color(0xFF13151A),
+    secondaryContainer = BrandSilverSoftDark,
+    onSecondaryContainer = BrandSilverLight,
+    tertiary = BrandAmberLight,
+    onTertiary = Color(0xFF291A02),
     background = MatteBgDark,
     onBackground = NeutralTextPrimaryDark,
     surface = MatteSurfaceDark,
@@ -28,7 +28,7 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = NeutralTextSecondaryDark,
     surfaceContainerLow = MatteSurfaceDark,
     surfaceContainer = MatteSurfaceElevatedDark,
-    surfaceContainerHigh = Color(0xFF1A2C29),
+    surfaceContainerHigh = MatteSurfaceHighDark,
     outline = MatteDividerDark,
     outlineVariant = MatteDividerDark,
     error = Color(0xFFF87171),
@@ -38,15 +38,15 @@ private val DarkColorScheme = darkColorScheme(
 )
 
 private val LightColorScheme = lightColorScheme(
-    primary = BrandEmerald,
+    primary = BrandCrimson,
     onPrimary = Color.White,
-    primaryContainer = BrandEmeraldSoftLight,
-    onPrimaryContainer = BrandEmeraldDeep,
-    secondary = BrandAmber,
+    primaryContainer = BrandCrimsonSoftLight,
+    onPrimaryContainer = BrandCrimsonDeep,
+    secondary = BrandSilverDeep,
     onSecondary = Color.White,
-    secondaryContainer = BrandAmberSoftLight,
-    onSecondaryContainer = Color(0xFF92400E),
-    tertiary = BrandMint,
+    secondaryContainer = BrandSilverSoftLight,
+    onSecondaryContainer = Color(0xFF1E293B),
+    tertiary = BrandAmber,
     onTertiary = Color.White,
     background = PaperBgLight,
     onBackground = NeutralTextPrimaryLight,
@@ -56,7 +56,7 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = NeutralTextSecondaryLight,
     surfaceContainerLow = PaperSurfaceLight,
     surfaceContainer = PaperSurfaceElevatedLight,
-    surfaceContainerHigh = Color(0xFFE9F0EC),
+    surfaceContainerHigh = PaperSurfaceHighLight,
     outline = PaperDividerLight,
     outlineVariant = PaperDividerLight,
     error = ErrorRed,
@@ -74,7 +74,7 @@ val StudioShapes = Shapes(
 
 @Composable
 fun SRMasterKitTheme(
-    darkTheme: Boolean = false,
+    darkTheme: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme

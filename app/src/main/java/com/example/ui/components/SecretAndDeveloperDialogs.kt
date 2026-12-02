@@ -157,7 +157,7 @@ fun DeveloperProfileDialog(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "Share Activity History to Telegram",
+                        text = "Admin Review",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = BrandEmerald

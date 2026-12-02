@@ -309,7 +309,7 @@ object ApiToolCatalog {
             endpointLabel = "Caller & SIM Lookup",
             methodBadge = "SIM INFO",
             inputLabel = "Phone Number",
-            inputPlaceholder = "Enter phone number...",
+            inputPlaceholder = "",
             actionLabel = "Lookup Number",
             accentColor = AccentNumberInfo
         )

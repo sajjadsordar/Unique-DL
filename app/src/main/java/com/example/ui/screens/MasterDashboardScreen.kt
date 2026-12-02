@@ -66,6 +66,7 @@ import com.example.data.network.ResponseParser
 import com.example.ui.components.AnimatedSectionReveal
 import com.example.ui.components.PlatformLauncherIcon
 import com.example.ui.components.SaasCard
+import com.example.ui.components.UserProfileActivityCard
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.toolIconFor
 import com.example.ui.theme.BrandAmber
@@ -95,7 +96,9 @@ fun MasterDashboardScreen(
     onQuickDownload: (ApiToolId, String) -> Unit,
     onOpenAiChat: () -> Unit = {},
     onOpenNumberTab: () -> Unit = {},
+    onEditName: () -> Unit = {},
     onShareHistory: () -> Unit = {},
+    onClearHistory: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -121,7 +124,7 @@ fun MasterDashboardScreen(
 
     val heroBrush = remember {
         Brush.linearGradient(
-            colors = listOf(Color(0xFF073431), BrandEmeraldNight, BrandEmeraldDeep, BrandEmerald)
+            colors = listOf(Color(0xFF14161C), Color(0xFF3D0912), BrandEmeraldDeep, BrandEmerald)
         )
     }
 
@@ -211,7 +214,7 @@ fun MasterDashboardScreen(
                                             modifier = Modifier
                                                 .size(7.dp)
                                                 .clip(CircleShape)
-                                                .background(BrandAmberLight)
+                                                .background(BrandAurora)
                                         )
                                         Text(
                                             text = if (!userDisplayName.isNullOrBlank()) {
@@ -221,7 +224,7 @@ fun MasterDashboardScreen(
                                             },
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = Color(0xFFCCFBF1),
+                                            color = Color(0xFFFFD6DA),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -382,13 +385,13 @@ fun MasterDashboardScreen(
                                         Icon(
                                             imageVector = toolIconFor(detectedTool),
                                             contentDescription = null,
-                                            tint = Color(0xFFFDE68A),
+                                            tint = Color(0xFFFFD6DA),
                                             modifier = Modifier.size(15.dp)
                                         )
                                         Text(
                                             text = "${spec.shortTitle} detected — tap arrow to continue",
                                             style = MaterialTheme.typography.labelMedium,
-                                            color = Color(0xFFFDE68A)
+                                            color = Color(0xFFFFD6DA)
                                         )
                                     }
                                 } else if (inlineError != null) {
@@ -474,37 +477,24 @@ fun MasterDashboardScreen(
                 }
             }
 
-            // 4. Recent Activity
-            if (uiState.recentRuns.isNotEmpty()) {
-                item(key = "recent_runs") {
-                    AnimatedSectionReveal(delayMillis = 190) {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                SectionLabel(text = "Recent Activity")
-                                Surface(
-                                    onClick = onShareHistory,
-                                    shape = RoundedCornerShape(99.dp),
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.testTag("share_history_chip")
-                                ) {
-                                    Text(
-                                        text = "Send History",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                            RecentActivityList(
-                                items = uiState.recentRuns.take(5),
-                                onItemClick = { onToolClick(it.toolId) }
-                            )
-                        }
+            // 4. User Profile & Activity Card
+            item(key = "profile_activity_card") {
+                AnimatedSectionReveal(delayMillis = 190) {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionLabel(text = "Profile & Activities")
+                        UserProfileActivityCard(
+                            userDisplayName = userDisplayName,
+                            totalExecutions = uiState.totalExecutions,
+                            aiChatCount = uiState.aiChatCount,
+                            totalActiveSeconds = uiState.totalActiveSeconds,
+                            lastActiveAtMillis = uiState.lastActiveAtMillis,
+                            toolUsageCounts = uiState.toolUsageCounts,
+                            recentRuns = uiState.recentRuns,
+                            onEditName = onEditName,
+                            onItemClick = { onToolClick(it.toolId) },
+                            onShareHistory = onShareHistory,
+                            onClearHistory = onClearHistory
+                        )
                     }
                 }
             }

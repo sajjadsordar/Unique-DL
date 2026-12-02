@@ -38,11 +38,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
-import com.example.ui.theme.BrandAmberLight
-import com.example.ui.theme.BrandAurora
-import com.example.ui.theme.BrandEmerald
-import com.example.ui.theme.BrandEmeraldDeep
-import com.example.ui.theme.BrandEmeraldNight
+import com.example.ui.theme.BrandCrimson
+import com.example.ui.theme.BrandCrimsonGlow
+import com.example.ui.theme.BrandCrimsonNight
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -63,7 +61,7 @@ fun SplashIntroOverlay(
 
     val splashGradient = remember {
         Brush.linearGradient(
-            colors = listOf(Color(0xFF062926), BrandEmeraldNight, BrandEmeraldDeep, BrandEmerald)
+            colors = listOf(Color(0xFF0A0B0E), Color(0xFF28070D), BrandCrimsonNight, Color(0xFF121318))
         )
     }
 
@@ -108,30 +106,30 @@ fun SplashIntroOverlay(
 
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(BrandAurora.copy(alpha = 0.24f), Color.Transparent),
-                    center = Offset(size.width * 0.85f, size.height * 0.14f),
-                    radius = size.minDimension * 0.75f
+                    colors = listOf(BrandCrimson.copy(alpha = 0.34f), Color.Transparent),
+                    center = center,
+                    radius = size.minDimension * 0.62f
                 ),
-                radius = size.minDimension * 0.75f,
-                center = Offset(size.width * 0.85f, size.height * 0.14f)
+                radius = size.minDimension * 0.62f,
+                center = center
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(BrandAmberLight.copy(alpha = 0.14f), Color.Transparent),
-                    center = Offset(size.width * 0.14f, size.height * 0.84f),
-                    radius = size.minDimension * 0.55f
+                    colors = listOf(Color(0xFFE2E8F0).copy(alpha = 0.10f), Color.Transparent),
+                    center = Offset(size.width * 0.16f, size.height * 0.16f),
+                    radius = size.minDimension * 0.50f
                 ),
-                radius = size.minDimension * 0.55f,
-                center = Offset(size.width * 0.14f, size.height * 0.84f)
+                radius = size.minDimension * 0.50f,
+                center = Offset(size.width * 0.16f, size.height * 0.16f)
             )
             drawCircle(
-                color = BrandAurora.copy(alpha = ringAlpha),
+                color = BrandCrimsonGlow.copy(alpha = ringAlpha),
                 radius = size.minDimension * 0.24f * progress,
                 center = center,
                 style = Stroke(width = 2.5.dp.toPx())
             )
             drawCircle(
-                color = Color.White.copy(alpha = ringAlpha * 0.6f),
+                color = Color(0xFFE2E8F0).copy(alpha = ringAlpha * 0.55f),
                 radius = size.minDimension * 0.36f * progress,
                 center = center,
                 style = Stroke(width = 1.dp.toPx())
@@ -190,12 +188,12 @@ fun SplashIntroOverlay(
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     shape = RoundedCornerShape(99.dp),
-                    color = Color.White.copy(alpha = 0.14f)
+                    color = Color.White.copy(alpha = 0.10f)
                 ) {
                     Text(
                         text = "Media Saver  •  AI Chat  •  Lookup",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Color(0xFFCCFBF1),
+                        color = Color(0xFFFFD6DA),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
                     )
                 }

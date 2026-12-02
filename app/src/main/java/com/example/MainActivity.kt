@@ -56,6 +56,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -69,8 +71,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -146,6 +153,29 @@ private fun UniqueDlApp(
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(true) }
+
+    // Track foreground active usage duration locally on-device
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(1_000L)
+                viewModel.onForegroundSecondTick()
+            }
+        }
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                viewModel.flushActiveTime()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            viewModel.flushActiveTime()
+        }
+    }
 
     val userDisplayName = (displayNameState as? DisplayNameState.Saved)?.name
 
@@ -267,7 +297,9 @@ private fun UniqueDlApp(
                                         onOpenNumberTab = {
                                             navigateTopLevel(TopLevelDestination.NUMBER_INFO)
                                         },
-                                        onShareHistory = viewModel::openHistoryReportDialog
+                                        onEditName = viewModel::openEditNameDialog,
+                                        onShareHistory = viewModel::openHistoryReportDialog,
+                                        onClearHistory = viewModel::clearHistory
                                     )
                                 }
 
@@ -277,7 +309,13 @@ private fun UniqueDlApp(
                                         userDisplayName = userDisplayName,
                                         isImeVisible = isImeVisible,
                                         onInputChange = aiChatViewModel::updateInput,
-                                        onSend = aiChatViewModel::sendMessage,
+                                        onSend = { overrideText ->
+                                            val candidate = (overrideText ?: chatUiState.inputText).trim()
+                                            if (candidate.isNotBlank() && !chatUiState.isBusy) {
+                                                viewModel.recordAiChatInteraction()
+                                            }
+                                            aiChatViewModel.sendMessage(overrideText)
+                                        },
                                         onRetry = aiChatViewModel::retryMessage,
                                         onClearChat = aiChatViewModel::clearChat
                                     )
