@@ -97,9 +97,49 @@ jobs:
 
           echo "Temporary debug keystore is ready."
 
-      - name: Build debug APK
+      - name: Restore Firebase google-services.json if provided via secret
+        id: firebase_config
         shell: bash
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_SERVICES: ${{ secrets.GOOGLE_SERVICES }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
+            if [[ "${GOOGLE_SERVICES_JSON}" == *"{"* ]]; then
+              printf '%s' "${GOOGLE_SERVICES_JSON}" > app/google-services.json
+            else
+              printf '%s' "${GOOGLE_SERVICES_JSON}" | tr -d '[:space:]' | base64 --decode > app/google-services.json
+            fi
+            python3 -m json.tool app/google-services.json >/dev/null
+            echo "Restored and validated app/google-services.json from GOOGLE_SERVICES_JSON secret."
+            echo "bundled=true" >> "${GITHUB_OUTPUT}"
+          elif [[ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]]; then
+            printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | tr -d '[:space:]' | base64 --decode > app/google-services.json
+            python3 -m json.tool app/google-services.json >/dev/null
+            echo "Restored and validated app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
+            echo "bundled=true" >> "${GITHUB_OUTPUT}"
+          elif [[ -n "${GOOGLE_SERVICES:-}" ]]; then
+            if [[ "${GOOGLE_SERVICES}" == *"{"* ]]; then
+              printf '%s' "${GOOGLE_SERVICES}" > app/google-services.json
+            else
+              printf '%s' "${GOOGLE_SERVICES}" | tr -d '[:space:]' | base64 --decode > app/google-services.json
+            fi
+            python3 -m json.tool app/google-services.json >/dev/null
+            echo "Restored and validated app/google-services.json from GOOGLE_SERVICES secret."
+            echo "bundled=true" >> "${GITHUB_OUTPUT}"
+          elif [[ -f "app/google-services.json" && -s "app/google-services.json" ]] && grep -q "mobilesdk_app_id" app/google-services.json && ! grep -q "remixed-project-id" app/google-services.json; then
+            echo "Using valid app/google-services.json from repository."
+            echo "bundled=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::warning::app/google-services.json is missing. Add a GitHub Actions repository secret named GOOGLE_SERVICES_JSON (containing the contents of app/google-services.json) so Firebase AI Chat works in the built APK."
+            echo "bundled=false" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Build debug APK and AAB
+        shell: bash
+        run: gradle :app:assembleDebug :app:bundleDebug --stacktrace --no-daemon
 
       - name: Verify debug APK
         shell: bash
@@ -144,12 +184,13 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Prepare APK release asset
+      - name: Prepare APK and AAB release assets
         id: prepare_release_asset
         shell: bash
         run: |
           set -euo pipefail
           SOURCE_APK="app/build/outputs/apk/debug/app-debug.apk"
+          SOURCE_AAB="app/build/outputs/bundle/debug/app-debug.aab"
 
           if [[ ! -f "${SOURCE_APK}" || ! -s "${SOURCE_APK}" ]]; then
             echo "::error::Verified APK missing at ${SOURCE_APK}."
@@ -163,6 +204,7 @@ jobs:
           fi
 
           ASSET_NAME="${SANITIZED_REPO}-debug-build-${GITHUB_RUN_NUMBER}.apk"
+          AAB_ASSET_NAME="${SANITIZED_REPO}-debug-build-${GITHUB_RUN_NUMBER}.aab"
           TEMP_RELEASE_DIR="${RUNNER_TEMP}/release-apk-asset"
           mkdir -p "${TEMP_RELEASE_DIR}"
 
@@ -174,9 +216,18 @@ jobs:
             exit 1
           fi
 
+          AAB_ASSET_PATH=""
+          if [[ -f "${SOURCE_AAB}" && -s "${SOURCE_AAB}" ]]; then
+            AAB_ASSET_PATH="${TEMP_RELEASE_DIR}/${AAB_ASSET_NAME}"
+            cp "${SOURCE_AAB}" "${AAB_ASSET_PATH}"
+            echo "Prepared AAB release asset: ${AAB_ASSET_NAME}"
+          fi
+
           echo "Prepared release asset: ${ASSET_NAME}"
           echo "asset_path=${ASSET_PATH}" >> "${GITHUB_OUTPUT}"
           echo "asset_name=${ASSET_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "aab_asset_path=${AAB_ASSET_PATH}" >> "${GITHUB_OUTPUT}"
+          echo "aab_asset_name=${AAB_ASSET_NAME}" >> "${GITHUB_OUTPUT}"
 
       - name: Publish APK to GitHub Releases
         id: publish_release
@@ -186,6 +237,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ASSET_PATH: ${{ steps.prepare_release_asset.outputs.asset_path }}
           ASSET_NAME: ${{ steps.prepare_release_asset.outputs.asset_name }}
+          AAB_ASSET_PATH: ${{ steps.prepare_release_asset.outputs.aab_asset_path }}
+          FIREBASE_BUNDLED: ${{ steps.firebase_config.outputs.bundled }}
         run: |
           set -euo pipefail
 
@@ -203,23 +256,38 @@ jobs:
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
 
+          if [[ "${FIREBASE_BUNDLED}" == "true" ]]; then
+            FIREBASE_STATUS="Enabled (google-services.json bundled)"
+          else
+            FIREBASE_STATUS="Missing GOOGLE_SERVICES_JSON secret (add in Repo Settings -> Secrets -> Actions)"
+          fi
+
           RELEASE_NOTES=$(cat <<EOF
-          This is an automatically generated debug APK built by GitHub Actions.
+          This is an automatically generated debug APK/AAB built by GitHub Actions.
 
           - **Workflow Run Number:** ${GITHUB_RUN_NUMBER}
           - **Workflow Run Attempt:** ${GITHUB_RUN_ATTEMPT}
           - **Source Commit SHA:** ${GITHUB_SHA}
+          - **Firebase AI Chat:** ${FIREBASE_STATUS}
           - **Purpose:** Intended for testing only.
           - **Distribution Notice:** This APK is not a Play Store production release.
           - **Signing Notice:** Signed only with a temporary debug keystore generated during the build.
           EOF
           )
 
-          gh release create "${RELEASE_TAG}" "${ASSET_PATH}" \
-            --target "${GITHUB_SHA}" \
-            --title "${RELEASE_TITLE}" \
-            --notes "${RELEASE_NOTES}" \
-            --latest
+          if [[ -n "${AAB_ASSET_PATH}" && -f "${AAB_ASSET_PATH}" ]]; then
+            gh release create "${RELEASE_TAG}" "${ASSET_PATH}" "${AAB_ASSET_PATH}" \
+              --target "${GITHUB_SHA}" \
+              --title "${RELEASE_TITLE}" \
+              --notes "${RELEASE_NOTES}" \
+              --latest
+          else
+            gh release create "${RELEASE_TAG}" "${ASSET_PATH}" \
+              --target "${GITHUB_SHA}" \
+              --title "${RELEASE_TITLE}" \
+              --notes "${RELEASE_NOTES}" \
+              --latest
+          fi
 
           echo "release_tag=${RELEASE_TAG}" >> "${GITHUB_OUTPUT}"
           echo "release_title=${RELEASE_TITLE}" >> "${GITHUB_OUTPUT}"
