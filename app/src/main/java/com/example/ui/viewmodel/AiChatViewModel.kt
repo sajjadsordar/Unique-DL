@@ -32,11 +32,11 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "AiChatViewModel"
-private const val PRIMARY_MODEL = "gemini-2.5-flash"
-private const val FALLBACK_MODEL_1 = "gemini-2.5-flash-lite"
-private const val FALLBACK_MODEL_2 = "gemini-2.0-flash"
+private const val PRIMARY_MODEL = "gemini-3.8-flash"
+private const val FALLBACK_MODEL_1 = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL_2 = "gemini-3.5-flash-lite"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 30_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val MAX_HISTORY_ENTRIES = 20
 
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
@@ -458,18 +458,22 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         keepMediaOnError: Boolean,
         fallbackTextOnError: String? = null
     ) {
-        val attempts: List<Pair<String, Long>> = listOf(
-            PRIMARY_MODEL to PRIMARY_TIMEOUT_MS,
-            FALLBACK_MODEL_1 to FALLBACK_TIMEOUT_MS,
-            FALLBACK_MODEL_2 to FALLBACK_TIMEOUT_MS
+        val attempts = mutableListOf<Triple<String, String?, Long>>(
+            Triple(PRIMARY_MODEL, "LOW", PRIMARY_TIMEOUT_MS),
+            Triple(PRIMARY_MODEL, null, PRIMARY_TIMEOUT_MS),
+            Triple(FALLBACK_MODEL_1, "LOW", FALLBACK_TIMEOUT_MS),
+            Triple(FALLBACK_MODEL_2, "MINIMAL", FALLBACK_TIMEOUT_MS)
         )
 
         var lastError: Exception? = null
+        var discoveredFallbackAdded = false
         val historySnapshot = conversationHistory.toList()
 
         try {
-            for ((index, entry) in attempts.withIndex()) {
-                val (modelName, timeoutMs) = entry
+            var index = 0
+            while (index < attempts.size) {
+                val (modelName, thinkingLevel, timeoutMs) = attempts[index]
+                index++
                 val accumulated = StringBuilder()
                 try {
                     withTimeout(timeoutMs) {
@@ -477,7 +481,8 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                             modelName = modelName,
                             systemInstruction = systemPrompt,
                             history = historySnapshot,
-                            prompt = prompt
+                            prompt = prompt,
+                            thinkingLevel = thinkingLevel
                         ).collect { piece ->
                             if (piece.isNotEmpty()) {
                                 accumulated.append(piece)
@@ -498,11 +503,11 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         return
                     } else {
                         lastError = IllegalStateException("AI returned an empty response.")
-                        Log.w(TAG, "Empty response from $modelName (attempt ${index + 1})")
+                        Log.w(TAG, "Empty response from $modelName (attempt $index)")
                     }
                 } catch (e: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
-                    Log.w(TAG, "Timed out on $modelName after ${timeoutMs}ms (attempt ${index + 1})", e)
+                    Log.w(TAG, "Timed out on $modelName after ${timeoutMs}ms (attempt $index)", e)
                     if (accumulated.isNotBlank()) {
                         val partial = accumulated.toString().trim()
                         recordTurnInHistory(prompt, partial)
@@ -515,7 +520,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.e(TAG, "Gemini direct API error on $modelName (attempt ${index + 1}): ${e.message}", e)
+                    Log.e(TAG, "Gemini direct API error on $modelName (attempt $index): ${e.message}", e)
                     if (accumulated.isNotBlank()) {
                         val partial = accumulated.toString().trim()
                         recordTurnInHistory(prompt, partial)
@@ -525,7 +530,18 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         return
                     }
                     lastError = e
-                    if (!isTransientAiFailure(e)) {
+                    val isThinkingConfigError = e is GeminiHttpException &&
+                        e.statusCode == 400 &&
+                        e.message.contains("thinking", ignoreCase = true)
+                    val isModelNotFound = e is GeminiHttpException && e.statusCode == 404
+                    if (isModelNotFound && !discoveredFallbackAdded && index >= attempts.size) {
+                        discoveredFallbackAdded = true
+                        val liveModel = geminiClient.discoverFallbackFlashModel()
+                        if (!liveModel.isNullOrBlank() && attempts.none { it.first == liveModel }) {
+                            attempts.add(Triple(liveModel, null, FALLBACK_TIMEOUT_MS))
+                        }
+                    }
+                    if (!isTransientAiFailure(e) && !isThinkingConfigError) {
                         break
                     }
                 }

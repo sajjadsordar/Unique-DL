@@ -61,7 +61,8 @@ class GeminiDirectClient {
         modelName: String,
         systemInstruction: String,
         history: List<GeminiTurn>,
-        prompt: String
+        prompt: String,
+        thinkingLevel: String? = null
     ): Flow<String> = flow {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
         if (!hasValidApiKey()) {
@@ -94,6 +95,14 @@ class GeminiDirectClient {
             }
         )
 
+        val generationConfigObj = JSONObject().apply {
+            put("temperature", 0.7)
+            put("maxOutputTokens", 4096)
+            if (!thinkingLevel.isNullOrBlank()) {
+                put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
+            }
+        }
+
         val payload = JSONObject().apply {
             if (systemInstruction.isNotBlank()) {
                 put(
@@ -105,17 +114,12 @@ class GeminiDirectClient {
                 )
             }
             put("contents", contentsArray)
-            put(
-                "generationConfig",
-                JSONObject().apply {
-                    put("temperature", 0.7)
-                    put("maxOutputTokens", 2048)
-                }
-            )
+            put("generationConfig", generationConfigObj)
         }
 
+        val cleanModel = modelName.removePrefix("models/")
         val request = Request.Builder()
-            .url("$BASE_URL/$modelName:streamGenerateContent?alt=sse")
+            .url("$BASE_URL/$cleanModel:streamGenerateContent?alt=sse")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
             .header("x-goog-api-key", apiKey)
@@ -192,6 +196,47 @@ class GeminiDirectClient {
         } else {
             "Gemini API request failed (HTTP $httpCode)."
         }
+    }
+
+    suspend fun discoverFallbackFlashModel(): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (!hasValidApiKey()) return@withContext null
+        val req = Request.Builder()
+            .url(BASE_URL)
+            .header("Accept", "application/json")
+            .header("x-goog-api-key", apiKey)
+            .get()
+            .build()
+        runCatching {
+            client.newCall(req).awaitResponse().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                val models = JSONObject(body).optJSONArray("models") ?: return@use null
+                val candidates = mutableListOf<String>()
+                for (i in 0 until models.length()) {
+                    val item = models.optJSONObject(i) ?: continue
+                    val name = item.optString("name", "").removePrefix("models/")
+                    val methods = item.optJSONArray("supportedGenerationMethods") ?: continue
+                    var supportsGen = false
+                    for (m in 0 until methods.length()) {
+                        if (methods.optString(m) == "generateContent") {
+                            supportsGen = true
+                            break
+                        }
+                    }
+                    if (supportsGen && name.startsWith("gemini-", ignoreCase = true) &&
+                        !name.contains("embedding", ignoreCase = true) &&
+                        !name.contains("image", ignoreCase = true) &&
+                        !name.contains("tts", ignoreCase = true)
+                    ) {
+                        candidates.add(name)
+                    }
+                }
+                candidates.firstOrNull { it.contains("flash", ignoreCase = true) && !it.contains("lite", ignoreCase = true) }
+                    ?: candidates.firstOrNull { it.contains("flash", ignoreCase = true) }
+                    ?: candidates.firstOrNull()
+            }
+        }.getOrNull()
     }
 
     private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
