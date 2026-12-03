@@ -13,6 +13,7 @@ data class ChatMessage(
     val isFetchingMedia: Boolean = false,
     val detectedToolId: ApiToolId? = null,
     val mediaResult: ToolResponseResult? = null,
+    val captionContext: String? = null,
     val errorMessage: String? = null,
     val retryInput: String? = null
 )
@@ -20,5 +21,6 @@ data class ChatMessage(
 data class AiChatUiState(
     val messages: List<ChatMessage> = emptyList(),
     val inputText: String = "",
-    val isBusy: Boolean = false
+    val isBusy: Boolean = false,
+    val autoCaptionEnabled: Boolean = true
 )

@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.AiChatUiState
+import com.example.data.model.ApiServerCatalog
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ChatMessage
@@ -13,12 +14,16 @@ import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
 import com.example.data.network.MasterApiRepository
 import com.example.data.network.ResponseParser
+import com.example.data.prefs.AppPreferences
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
+import com.google.firebase.ai.type.generationConfig
+import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
@@ -38,8 +43,10 @@ private const val MAX_HISTORY_ENTRIES = 20
 
 class AiChatViewModel(application: Application) : AndroidViewModel(application) {
 
+    private val preferences = AppPreferences(application.applicationContext)
     private val repository = MasterApiRepository()
     private val idCounter = AtomicLong(1L)
+    private var selectedServers: Map<ApiToolId, String> = emptyMap()
 
     private val systemPrompt: Content by lazy {
         content {
@@ -63,7 +70,12 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     private val fastModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = PRIMARY_MODEL,
-            systemInstruction = systemPrompt
+            systemInstruction = systemPrompt,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.MINIMAL
+                }
+            }
         )
     }
 
@@ -71,7 +83,12 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     private val fallbackModel: GenerativeModel by lazy {
         Firebase.ai.generativeModel(
             modelName = FALLBACK_MODEL,
-            systemInstruction = systemPrompt
+            systemInstruction = systemPrompt,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = ThinkingLevel.LOW
+                }
+            }
         )
     }
 
@@ -82,13 +99,35 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            preferences.autoCaptionInChat.collect { enabled ->
+                _uiState.update { it.copy(autoCaptionEnabled = enabled) }
+            }
+        }
+        viewModelScope.launch {
+            preferences.selectedServers.collect { servers ->
+                selectedServers = servers
+            }
+        }
+    }
+
     fun updateInput(value: String) {
         _uiState.update { it.copy(inputText = value) }
     }
 
+    fun toggleAutoCaption() {
+        val next = !_uiState.value.autoCaptionEnabled
+        _uiState.update { it.copy(autoCaptionEnabled = next) }
+        viewModelScope.launch {
+            preferences.setAutoCaptionInChat(next)
+        }
+    }
+
     fun clearChat() {
         conversationHistory.clear()
-        _uiState.update { AiChatUiState() }
+        val keepAutoCaption = _uiState.value.autoCaptionEnabled
+        _uiState.update { AiChatUiState(autoCaptionEnabled = keepAutoCaption) }
     }
 
     private fun ensureFirebaseReady(): Boolean {
@@ -197,6 +236,53 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun generateVideoCaptionAction(messageId: Long, actionStyle: String) {
+        if (_uiState.value.isBusy) return
+        val sourceMessage = _uiState.value.messages.firstOrNull { it.id == messageId } ?: return
+        val media = sourceMessage.mediaResult ?: return
+        val platformName = sourceMessage.detectedToolId?.let { ApiToolCatalog.getSpec(it).shortTitle } ?: "Video"
+        val metadataContext = sourceMessage.captionContext ?: buildVideoMetadataContext(platformName, media)
+
+        val (userLabel, instruction) = when (actionStyle) {
+            "bangla_caption" -> "এই ভিডিওর জন্য বাংলা ক্যাপশন দাও" to
+                "Write 3 engaging, natural Bengali (বাংলা) captions for this $platformName video, ready to copy-paste. Keep them catchy and concise with relevant emojis."
+            "viral_hashtags" -> "ভাইরাল হ্যাশট্যাগ দাও" to
+                "Generate 12 high-reach, relevant hashtags (mix of Bangla/Banglish & English trending tags) for this $platformName video, grouped cleanly so the user can copy them in one tap."
+            "short_title" -> "শর্ট টাইটেল দাও" to
+                "Suggest 4 catchy, scroll-stopping short video titles (2 in Bengali, 2 in English) for this $platformName video."
+            else -> "English Caption" to
+                "Write 3 crisp, modern English captions with 5 matching hashtags for this $platformName video."
+        }
+
+        val userMsgId = idCounter.getAndIncrement()
+        val assistantMsgId = idCounter.getAndIncrement()
+
+        val fullPrompt = buildString {
+            append(instruction)
+            append("\n\nVideo Details:\n")
+            append(metadataContext)
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                messages = state.messages + ChatMessage(
+                    id = userMsgId,
+                    role = ChatRole.USER,
+                    text = userLabel
+                ) + ChatMessage(
+                    id = assistantMsgId,
+                    role = ChatRole.ASSISTANT,
+                    text = "",
+                    isStreaming = true,
+                    retryInput = fullPrompt
+                ),
+                isBusy = true
+            )
+        }
+
+        handleAiConversationMessage(assistantMsgId, fullPrompt)
+    }
+
     private fun handleNumberLookupMessage(
         assistantMsgId: Long,
         fullUserText: String,
@@ -271,8 +357,10 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 .replace(url, "")
                 .trim()
 
+            val selectedServerId = selectedServers[toolId] ?: ApiServerCatalog.AUTO_SERVER_ID
+
             try {
-                val result = repository.executeTool(toolId, url, extraParam)
+                val result = repository.executeTool(toolId, url, extraParam, selectedServerId)
                 result.fold(
                     onSuccess = { mediaResult ->
                         val downloadableCount = mediaResult.mediaLinks.count { it.type != MediaType.IMAGE }
@@ -284,15 +372,24 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                             imageCount = imageCount,
                             isBengali = containsBengali(fullUserText)
                         )
+                        val metadataContext = buildVideoMetadataContext(spec.shortTitle, mediaResult)
 
-                        val shouldAskAi = remainingPrompt.length >= 6 &&
-                            !isSimpleDownloadCommand(remainingPrompt) &&
+                        val hasCustomQuestion = remainingPrompt.length >= 6 &&
+                            !isSimpleDownloadCommand(remainingPrompt)
+                        val hasRichMetadata = !mediaResult.headline.isNullOrBlank() ||
+                            !mediaResult.captionText.isNullOrBlank() ||
+                            !mediaResult.authorName.isNullOrBlank()
+                        val shouldAutoCaption = !hasCustomQuestion &&
+                            _uiState.value.autoCaptionEnabled &&
+                            hasRichMetadata
+                        val shouldAskAi = (hasCustomQuestion || shouldAutoCaption) &&
                             ensureFirebaseReady()
 
                         updateAssistantMessage(assistantMsgId) {
                             it.copy(
                                 isFetchingMedia = false,
                                 mediaResult = mediaResult,
+                                captionContext = metadataContext,
                                 text = if (shouldAskAi) "" else defaultSummary,
                                 isStreaming = shouldAskAi,
                                 errorMessage = null
@@ -300,14 +397,32 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         }
 
                         if (shouldAskAi) {
-                            val contextualPrompt = buildString {
-                                append("The user pasted a ${spec.shortTitle} link and asked: \"$remainingPrompt\"\n")
-                                mediaResult.headline?.let { append("Video title: $it\n") }
-                                mediaResult.authorName?.let { append("Creator: $it\n") }
-                                mediaResult.captionText?.let { append("Caption: ${it.take(500)}\n") }
-                                append("Note: The download buttons are already displayed below your message. Answer the user's request concisely.")
+                            val contextualPrompt = if (hasCustomQuestion) {
+                                buildString {
+                                    append("The user pasted a ${spec.shortTitle} link and asked: \"$remainingPrompt\"\n")
+                                    append(metadataContext)
+                                    append("\nNote: The inline video player & download buttons are already displayed below your message. Answer the user's request concisely.")
+                                }
+                            } else {
+                                buildString {
+                                    append("The user pasted a ${spec.shortTitle} video link and Auto-Caption is ON.\n")
+                                    append(metadataContext)
+                                    append(
+                                        "\nThe video preview & Save buttons are already shown right below your reply. " +
+                                            "Write a super clean, ready-to-post caption suggestion based on this video:\n" +
+                                            "1) 1 catchy Bengali (বাংলা) caption\n" +
+                                            "2) 1 crisp English caption\n" +
+                                            "3) 6 relevant viral hashtags on one line.\n" +
+                                            "Keep the whole response short, clean, and directly copyable (no filler intro)."
+                                    )
+                                }
                             }
-                            streamGeminiWithFallback(assistantMsgId, contextualPrompt, keepMediaOnError = true)
+                            streamGeminiWithFallback(
+                                assistantMsgId = assistantMsgId,
+                                prompt = contextualPrompt,
+                                keepMediaOnError = true,
+                                fallbackTextOnError = defaultSummary
+                            )
                         } else {
                             _uiState.update { it.copy(isBusy = false) }
                         }
@@ -369,7 +484,8 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun streamGeminiWithFallback(
         assistantMsgId: Long,
         prompt: String,
-        keepMediaOnError: Boolean
+        keepMediaOnError: Boolean,
+        fallbackTextOnError: String? = null
     ) {
         val attempts: List<Pair<String, GenerativeModel>> = listOf(
             PRIMARY_MODEL to fastModel,
@@ -438,7 +554,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         return
                     }
                     lastError = e
-                    if (!isRetryableError(e) && index >= 1) {
+                    if (!isRetryableError(e)) {
                         break
                     }
                 }
@@ -456,15 +572,34 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             updateAssistantMessage(assistantMsgId) {
+                val keepMedia = keepMediaOnError && it.mediaResult != null
                 it.copy(
+                    text = if (keepMedia && it.text.isBlank() && !fallbackTextOnError.isNullOrBlank()) {
+                        fallbackTextOnError
+                    } else {
+                        it.text
+                    },
                     isStreaming = false,
-                    errorMessage = if (keepMediaOnError && it.mediaResult != null) null else errorText
+                    errorMessage = if (keepMedia) null else errorText
                 )
             }
         } finally {
             _uiState.update { it.copy(isBusy = false) }
         }
     }
+
+    private fun buildVideoMetadataContext(
+        platformName: String,
+        mediaResult: ToolResponseResult
+    ): String = buildString {
+        append("Platform: $platformName\n")
+        mediaResult.headline?.takeIf { it.isNotBlank() }?.let { append("Title: $it\n") }
+        mediaResult.authorName?.takeIf { it.isNotBlank() }?.let { append("Creator: $it\n") }
+        mediaResult.captionText?.takeIf { it.isNotBlank() }?.let { append("Original Caption: ${it.take(500)}\n") }
+        mediaResult.viewsCount?.let { append("Views: $it\n") }
+        mediaResult.likesCount?.let { append("Likes: $it\n") }
+        mediaResult.durationText?.let { append("Duration: $it\n") }
+    }.trim()
 
     private fun recordTurnInHistory(userText: String, modelReply: String) {
         conversationHistory.add(content("user") { text(userText) })

@@ -15,14 +15,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Movie
@@ -61,6 +65,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.ApiServerCatalog
+import com.example.data.model.ApiServerOption
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
@@ -82,12 +88,15 @@ fun ToolDetailScreen(
     onExtraParamChange: (String) -> Unit,
     onExecute: () -> Unit,
     onClearResult: () -> Unit,
+    selectedServerId: String = ApiServerCatalog.AUTO_SERVER_ID,
+    onSelectServer: (String) -> Unit = {},
     onSwitchTool: (ApiToolId, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val spec = remember(toolId) { ApiToolCatalog.getSpec(toolId) }
+    val serverOptions = remember(toolId) { ApiServerCatalog.optionsFor(toolId) }
 
     var liveAutoRefresh by rememberSaveable(toolId) { mutableStateOf(false) }
 
@@ -309,6 +318,14 @@ fun ToolDetailScreen(
                                 }
                             }
 
+                            if (serverOptions.isNotEmpty()) {
+                                ServerSelectorStrip(
+                                    options = serverOptions,
+                                    selectedServerId = selectedServerId,
+                                    onSelect = onSelectServer
+                                )
+                            }
+
                             if (mismatchedTool != null) {
                                 val targetSpec = ApiToolCatalog.getSpec(mismatchedTool)
                                 Surface(
@@ -492,6 +509,131 @@ private fun ModeSegmentPill(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = contentColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun ServerSelectorStrip(
+    options: List<ApiServerOption>,
+    selectedServerId: String,
+    onSelect: (String) -> Unit
+) {
+    val isAuto = selectedServerId == ApiServerCatalog.AUTO_SERVER_ID
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("server_selector_strip"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Dns,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = "Server Engine",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = if (isAuto) "Fastest auto-race" else "Manual override",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (isAuto) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            item(key = ApiServerCatalog.AUTO_SERVER_ID) {
+                ServerChoiceChip(
+                    label = "Auto (Fastest)",
+                    icon = Icons.Rounded.Bolt,
+                    selected = isAuto,
+                    testTag = "server_chip_auto",
+                    onClick = { onSelect(ApiServerCatalog.AUTO_SERVER_ID) }
+                )
+            }
+            items(options, key = { it.id }) { option ->
+                ServerChoiceChip(
+                    label = option.label,
+                    icon = null,
+                    selected = selectedServerId == option.id,
+                    testTag = "server_chip_${option.id}",
+                    onClick = { onSelect(option.id) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ServerChoiceChip(
+    label: String,
+    icon: ImageVector?,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val bgColor = if (selected) {
+        UdlRed.copy(alpha = 0.14f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    val borderColor = if (selected) {
+        UdlRed.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(11.dp),
+        color = bgColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = Modifier
+            .height(36.dp)
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1
             )
         }
     }

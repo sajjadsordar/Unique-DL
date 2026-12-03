@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.model.ApiServerCatalog
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.RecentRunItem
@@ -31,6 +32,7 @@ data class MasterUiState(
     val toolStates: Map<ApiToolId, ToolExecutionState> = emptyMap(),
     val toolInputs: Map<ApiToolId, String> = emptyMap(),
     val toolExtraParams: Map<ApiToolId, String> = emptyMap(),
+    val selectedServers: Map<ApiToolId, String> = emptyMap(),
     val recentRuns: List<RecentRunItem> = emptyList(),
     val toolUsageCounts: Map<ApiToolId, Int> = emptyMap(),
     val showDeveloperDialog: Boolean = false,
@@ -83,6 +85,13 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
                         totalActiveSeconds = snapshot.totalActiveSeconds + unsavedActiveSeconds,
                         lastActiveAtMillis = snapshot.lastActiveAtMillis
                     )
+                }
+            }
+        }
+        viewModelScope.launch {
+            preferences.selectedServers.collect { servers ->
+                _uiState.update { state ->
+                    state.copy(selectedServers = servers)
                 }
             }
         }
@@ -251,6 +260,15 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun selectServer(toolId: ApiToolId, serverId: String) {
+        _uiState.update { state ->
+            state.copy(selectedServers = state.selectedServers + (toolId to serverId))
+        }
+        viewModelScope.launch {
+            preferences.setSelectedServer(toolId, serverId)
+        }
+    }
+
     fun clearToolResult(toolId: ApiToolId) {
         _uiState.update { state ->
             state.copy(toolStates = state.toolStates + (toolId to ToolExecutionState.Idle))
@@ -261,6 +279,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         val spec = ApiToolCatalog.getSpec(toolId)
         val input = (customInput ?: _uiState.value.toolInputs[toolId]).orEmpty().trim()
         val extraParam = _uiState.value.toolExtraParams[toolId] ?: spec.defaultExtraParam
+        val selectedServerId = _uiState.value.selectedServers[toolId] ?: ApiServerCatalog.AUTO_SERVER_ID
 
         if (input.isBlank()) {
             _uiState.update { state ->
@@ -281,7 +300,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch {
-            val result = repository.executeTool(toolId, input, extraParam)
+            val result = repository.executeTool(toolId, input, extraParam, selectedServerId)
             result.fold(
                 onSuccess = { response ->
                     val recent = RecentRunItem(

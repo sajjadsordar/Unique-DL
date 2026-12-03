@@ -43,6 +43,8 @@ class AppPreferences(private val context: Context) {
         private val KEY_AI_CHAT_COUNT = intPreferencesKey("local_ai_chat_count_v1")
         private val KEY_TOTAL_ACTIVE_SECONDS = longPreferencesKey("local_total_active_seconds_v1")
         private val KEY_LAST_ACTIVE_MILLIS = longPreferencesKey("local_last_active_millis_v1")
+        private val KEY_SELECTED_SERVERS_JSON = stringPreferencesKey("selected_api_servers_v1")
+        private val KEY_AI_AUTO_CAPTION = booleanPreferencesKey("ai_chat_auto_caption_v1")
     }
 
     val isDarkMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -62,6 +64,14 @@ class AppPreferences(private val context: Context) {
             totalActiveSeconds = prefs[KEY_TOTAL_ACTIVE_SECONDS] ?: 0L,
             lastActiveAtMillis = prefs[KEY_LAST_ACTIVE_MILLIS] ?: 0L
         )
+    }
+
+    val selectedServers: Flow<Map<ApiToolId, String>> = context.dataStore.data.map { prefs ->
+        decodeSelectedServers(prefs[KEY_SELECTED_SERVERS_JSON])
+    }
+
+    val autoCaptionInChat: Flow<Boolean> = context.dataStore.data.map { prefs ->
+        prefs[KEY_AI_AUTO_CAPTION] ?: true
     }
 
     suspend fun setDarkMode(enabled: Boolean) {
@@ -106,6 +116,22 @@ class AppPreferences(private val context: Context) {
         context.dataStore.edit { prefs ->
             prefs[KEY_TOTAL_ACTIVE_SECONDS] = (prefs[KEY_TOTAL_ACTIVE_SECONDS] ?: 0L) + deltaSeconds
             prefs[KEY_LAST_ACTIVE_MILLIS] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun setAutoCaptionInChat(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[KEY_AI_AUTO_CAPTION] = enabled
+        }
+    }
+
+    suspend fun setSelectedServer(toolId: ApiToolId, serverId: String) {
+        context.dataStore.edit { prefs ->
+            val current = decodeSelectedServers(prefs[KEY_SELECTED_SERVERS_JSON]).toMutableMap()
+            current[toolId] = serverId
+            val obj = JSONObject()
+            current.forEach { (id, srv) -> obj.put(id.routeKey, srv) }
+            prefs[KEY_SELECTED_SERVERS_JSON] = obj.toString()
         }
     }
 
@@ -183,6 +209,24 @@ class AppPreferences(private val context: Context) {
                 val count = obj.optInt(key, 0)
                 if (count > 0) {
                     result[toolId] = count
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun decodeSelectedServers(raw: String?): Map<ApiToolId, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = LinkedHashMap<ApiToolId, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val toolId = ApiToolId.entries.firstOrNull { it.routeKey == key } ?: continue
+                val srv = obj.optString(key, "").trim()
+                if (srv.isNotEmpty()) {
+                    result[toolId] = srv
                 }
             }
             result

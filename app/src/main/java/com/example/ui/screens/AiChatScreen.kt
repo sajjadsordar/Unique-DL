@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +33,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -94,6 +97,7 @@ import com.example.data.model.ChatRole
 import com.example.data.model.MediaLink
 import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
+import com.example.ui.components.InlineVideoPreviewPlayer
 import com.example.ui.components.SaasCard
 import com.example.ui.theme.BrandCobalt
 import com.example.ui.theme.BrandMint
@@ -111,6 +115,8 @@ fun AiChatScreen(
     onSend: (String?) -> Unit,
     onRetry: (Long) -> Unit,
     onClearChat: () -> Unit,
+    onToggleAutoCaption: () -> Unit = {},
+    onVideoCaptionAction: (Long, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -140,6 +146,97 @@ fun AiChatScreen(
                 .fillMaxSize()
                 .widthIn(max = 640.dp)
         ) {
+            // Persistent slim header with Auto-Caption toggle + New Chat
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Unique DL AI",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val autoOn = uiState.autoCaptionEnabled
+                    Surface(
+                        onClick = onToggleAutoCaption,
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (autoOn) {
+                            BrandCobalt.copy(alpha = 0.14f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        },
+                        border = BorderStroke(
+                            width = 0.85.dp,
+                            color = if (autoOn) {
+                                BrandCobalt.copy(alpha = 0.6f)
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            }
+                        ),
+                        modifier = Modifier.testTag("chat_auto_caption_toggle")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "Toggle Auto Caption",
+                                tint = if (autoOn) BrandCobalt else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (autoOn) "Auto Caption: ON" else "Auto Caption",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (autoOn) BrandCobalt else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (uiState.messages.isNotEmpty()) {
+                        Surface(
+                            onClick = onClearChat,
+                            shape = RoundedCornerShape(99.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                0.75.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                            ),
+                            modifier = Modifier.testTag("chat_clear_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "Clear chat",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "New",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -160,73 +257,29 @@ fun AiChatScreen(
                         onFocusNumber = { onInputChange("017") }
                     )
                 } else {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Unique DL AI",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Surface(
-                                onClick = onClearChat,
-                                shape = RoundedCornerShape(99.dp),
-                                color = MaterialTheme.colorScheme.surface,
-                                border = BorderStroke(
-                                    0.75.dp,
-                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                                ),
-                                modifier = Modifier.testTag("chat_clear_button")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.DeleteOutline,
-                                        contentDescription = "Clear chat",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = "New chat",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            contentPadding = PaddingValues(
-                                start = 16.dp,
-                                end = 16.dp,
-                                top = 6.dp,
-                                bottom = 14.dp
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            items(uiState.messages, key = { it.id }) { msg ->
-                                if (msg.role == ChatRole.USER) {
-                                    UserMessageBubble(message = msg)
-                                } else {
-                                    AssistantMessageBlock(
-                                        message = msg,
-                                        onRetry = { onRetry(msg.id) }
-                                    )
-                                }
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = 14.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(18.dp)
+                    ) {
+                        items(uiState.messages, key = { it.id }) { msg ->
+                            if (msg.role == ChatRole.USER) {
+                                UserMessageBubble(message = msg)
+                            } else {
+                                AssistantMessageBlock(
+                                    message = msg,
+                                    isBusy = uiState.isBusy,
+                                    onRetry = { onRetry(msg.id) },
+                                    onVideoCaptionAction = { style ->
+                                        onVideoCaptionAction(msg.id, style)
+                                    }
+                                )
                             }
                         }
                     }
@@ -518,7 +571,9 @@ private fun UserMessageBubble(message: ChatMessage) {
 @Composable
 private fun AssistantMessageBlock(
     message: ChatMessage,
-    onRetry: () -> Unit
+    isBusy: Boolean,
+    onRetry: () -> Unit,
+    onVideoCaptionAction: (String) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -600,7 +655,7 @@ private fun AssistantMessageBlock(
                             color = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.padding(top = 2.dp, end = 6.dp)
                         )
-                        if (!message.isStreaming && message.mediaResult == null) {
+                        if (!message.isStreaming && message.text.isNotBlank()) {
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
@@ -632,7 +687,11 @@ private fun AssistantMessageBlock(
                 if (result.toolId == ApiToolId.NUMBER_INFO) {
                     ChatNumberInfoCard(result = result)
                 } else {
-                    ChatMediaResultCard(result = result)
+                    ChatMediaResultCard(
+                        result = result,
+                        enableCaptionChips = !isBusy,
+                        onCaptionAction = onVideoCaptionAction
+                    )
                 }
             }
 
@@ -912,11 +971,18 @@ private data class ChatStatPill(
 )
 
 @Composable
-private fun ChatMediaResultCard(result: ToolResponseResult) {
+private fun ChatMediaResultCard(
+    result: ToolResponseResult,
+    enableCaptionChips: Boolean = true,
+    onCaptionAction: (String) -> Unit = {}
+) {
     val context = LocalContext.current
     val previewImage = result.imageUrls.firstOrNull()
     val downloadableLinks = remember(result.mediaLinks) {
         result.mediaLinks.filter { it.type != MediaType.IMAGE }
+    }
+    val primaryVideoUrl = remember(downloadableLinks) {
+        downloadableLinks.firstOrNull { it.type == MediaType.VIDEO }?.url
     }
     val stats = remember(result) {
         buildList {
@@ -931,7 +997,16 @@ private fun ChatMediaResultCard(result: ToolResponseResult) {
         cornerRadius = 20.dp,
         modifier = Modifier.testTag("chat_media_result_card")
     ) {
-        if (!previewImage.isNullOrBlank()) {
+        if (primaryVideoUrl != null) {
+            InlineVideoPreviewPlayer(
+                videoUrl = primaryVideoUrl,
+                posterUrl = previewImage,
+                durationText = result.durationText,
+                serverLabel = result.serverLabel,
+                titleHint = result.headline,
+                cornerRadius = 20.dp
+            )
+        } else if (!previewImage.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1152,6 +1227,62 @@ private fun ChatMediaResultCard(result: ToolResponseResult) {
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            // 1-Tap AI Caption & Hashtag Studio Chips for this video
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = BrandCobalt,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "AI Caption Studio",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                val captionChips = remember {
+                    listOf(
+                        "bangla_caption" to "বাংলা ক্যাপশন",
+                        "viral_hashtags" to "ভাইরাল হ্যাশট্যাগ",
+                        "short_title" to "শর্ট টাইটেল",
+                        "english_caption" to "English Caption"
+                    )
+                }
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    items(captionChips, key = { it.first }) { (actionId, label) ->
+                        Surface(
+                            onClick = { if (enableCaptionChips) onCaptionAction(actionId) },
+                            enabled = enableCaptionChips,
+                            shape = RoundedCornerShape(99.dp),
+                            color = BrandCobalt.copy(alpha = 0.11f),
+                            border = BorderStroke(0.75.dp, BrandCobalt.copy(alpha = 0.35f)),
+                            modifier = Modifier.testTag("chat_caption_chip_$actionId")
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = BrandCobalt,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

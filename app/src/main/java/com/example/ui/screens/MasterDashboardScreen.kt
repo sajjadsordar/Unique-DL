@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.PhoneInTalk
@@ -37,11 +44,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -103,9 +114,51 @@ fun MasterDashboardScreen(
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     var quickInput by rememberSaveable { mutableStateOf("") }
     var inlineError by remember { mutableStateOf<String?>(null) }
+
+    // Smart Clipboard Auto-Detect Pill state (checks clipboard on foreground resume)
+    var clipboardPayload by remember { mutableStateOf<String?>(null) }
+    var clipboardTool by remember { mutableStateOf<ApiToolId?>(null) }
+    var dismissedClipboardText by rememberSaveable { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner, context) {
+        fun inspectClipboard() {
+            val raw = MediaSaver.readClipboard(context)?.trim().orEmpty()
+            if (raw.isBlank() || raw == dismissedClipboardText) {
+                clipboardPayload = null
+                clipboardTool = null
+                return
+            }
+            val url = ResponseParser.extractFirstUrl(raw)
+            val detected = ResponseParser.detectToolFromUrl(url ?: raw)
+            if (detected != null) {
+                val payload = if (detected == ApiToolId.NUMBER_INFO) {
+                    ResponseParser.extractPhoneNumber(raw) ?: raw
+                } else {
+                    url ?: raw
+                }
+                clipboardPayload = payload
+                clipboardTool = detected
+            } else {
+                clipboardPayload = null
+                clipboardTool = null
+            }
+        }
+
+        inspectClipboard()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                inspectClipboard()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     val detectedTool = remember(quickInput) {
         if (quickInput.isBlank()) null else ResponseParser.detectToolFromUrl(quickInput)
@@ -153,6 +206,13 @@ fun MasterDashboardScreen(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val clipTool = clipboardTool
+        val clipText = clipboardPayload
+        val showClipPill = clipTool != null &&
+            !clipText.isNullOrBlank() &&
+            clipText != dismissedClipboardText &&
+            clipText != quickInput.trim()
+
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -161,6 +221,105 @@ fun MasterDashboardScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 26.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // 0. Smart Clipboard Auto-Detect Floating Pill (only when supported link/number is copied)
+            if (showClipPill && clipTool != null && !clipText.isNullOrBlank()) {
+                item(key = "smart_clipboard_pill") {
+                    val clipSpec = remember(clipTool) { ApiToolCatalog.getSpec(clipTool) }
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("smart_clipboard_pill"),
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                            ),
+                            shadowElevation = 2.dp
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = toolIconFor(clipTool),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${clipSpec.shortTitle} copied",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = clipText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Surface(
+                                    onClick = {
+                                        dismissedClipboardText = clipText
+                                        onQuickDownload(clipTool, clipText)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = BrandEmerald,
+                                    modifier = Modifier.testTag("clipboard_pill_fetch")
+                                ) {
+                                    Text(
+                                        text = "Fetch",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        dismissedClipboardText = clipText
+                                        clipboardPayload = null
+                                        clipboardTool = null
+                                    },
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .testTag("clipboard_pill_dismiss")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "Dismiss clipboard banner",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // 1. Signature Obsidian-Emerald Hero Command Card
             item(key = "emerald_hero") {
                 AnimatedSectionReveal(delayMillis = 0) {

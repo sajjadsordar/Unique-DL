@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
@@ -71,6 +72,7 @@ import com.example.data.model.MediaLink
 import com.example.data.model.MediaType
 import com.example.data.model.ToolExecutionState
 import com.example.data.model.ToolResponseResult
+import com.example.ui.components.InlineVideoPreviewPlayer
 import com.example.ui.components.SaasCard
 import com.example.ui.components.ShimmerBox
 import com.example.ui.theme.AccentNumberInfo
@@ -241,6 +243,9 @@ private fun VideoDownloadResultCard(
     val downloadableLinks = remember(result.mediaLinks) {
         result.mediaLinks.filter { it.type != MediaType.IMAGE }
     }
+    val primaryVideoUrl = remember(downloadableLinks) {
+        downloadableLinks.firstOrNull { it.type == MediaType.VIDEO }?.url
+    }
 
     val statsItems = remember(result) {
         buildList {
@@ -270,10 +275,19 @@ private fun VideoDownloadResultCard(
             .testTag("video_download_result"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Clean Thumbnail + Title + Author + Engagement Stats + Caption Card
-        if (!previewImage.isNullOrBlank() || hasMetadataBlock) {
+        // 1. Inline Playable Video Preview + Title + Author + Engagement Stats + Caption Card
+        if (primaryVideoUrl != null || !previewImage.isNullOrBlank() || hasMetadataBlock) {
             SaasCard(cornerRadius = 20.dp) {
-                if (!previewImage.isNullOrBlank()) {
+                if (primaryVideoUrl != null) {
+                    InlineVideoPreviewPlayer(
+                        videoUrl = primaryVideoUrl,
+                        posterUrl = previewImage,
+                        durationText = result.durationText,
+                        serverLabel = result.serverLabel,
+                        titleHint = result.headline,
+                        cornerRadius = 20.dp
+                    )
+                } else if (!previewImage.isNullOrBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -403,11 +417,46 @@ private fun VideoDownloadResultCard(
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = "Chrome",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    val latencyLabel = remember(result.latencyMs) {
+                        if (result.latencyMs >= 1000L) {
+                            String.format(java.util.Locale.US, "%.1fs", result.latencyMs / 1000.0)
+                        } else if (result.latencyMs > 0L) {
+                            "${result.latencyMs}ms"
+                        } else {
+                            ""
+                        }
+                    }
+                    val badgeText = remember(result.serverLabel, latencyLabel) {
+                        listOfNotNull(
+                            result.serverLabel?.takeIf { it.isNotBlank() },
+                            latencyLabel.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ").ifBlank { "Chrome" }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (!result.serverLabel.isNullOrBlank()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Bolt,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
+                            Text(
+                                text = badgeText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 downloadableLinks.forEachIndexed { index, media ->

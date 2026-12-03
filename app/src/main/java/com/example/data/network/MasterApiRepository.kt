@@ -1,12 +1,18 @@
 package com.example.data.network
 
+import com.example.data.model.ApiServerCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.KeyValueInfo
 import com.example.data.model.MediaLink
 import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
@@ -48,7 +54,8 @@ class MasterApiRepository {
     suspend fun executeTool(
         toolId: ApiToolId,
         input: String,
-        extraParam: String? = null
+        extraParam: String? = null,
+        selectedServerId: String = ApiServerCatalog.AUTO_SERVER_ID
     ): Result<ToolResponseResult> = withContext(Dispatchers.IO) {
         val rawTrimmed = input.trim()
         if (rawTrimmed.isEmpty()) {
@@ -69,13 +76,22 @@ class MasterApiRepository {
                     return@withContext executeYouTubeDownload(trimmedInput, extraParam?.trim(), startTime)
                 }
                 ApiToolId.TIKTOK_DL -> {
-                    return@withContext executeTikTokDownload(trimmedInput, startTime)
+                    return@withContext executeTikTokDownload(trimmedInput, selectedServerId, startTime)
                 }
                 ApiToolId.FACEBOOK_DL -> {
-                    return@withContext executeFacebookDownload(trimmedInput, startTime)
+                    return@withContext executeFacebookDownload(trimmedInput, selectedServerId, startTime)
                 }
                 ApiToolId.INSTAGRAM_DL -> {
-                    return@withContext executeInstagramDownload(trimmedInput, startTime)
+                    return@withContext executeInstagramDownload(trimmedInput, selectedServerId, startTime)
+                }
+                ApiToolId.PINTEREST_DL -> {
+                    val req = buildPintSaveRequest(trimmedInput)
+                    return@withContext executeSingleRequest(
+                        ApiToolId.PINTEREST_DL,
+                        req,
+                        trimmedInput,
+                        startTime
+                    ).map { it.copy(serverLabel = "PintSave") }
                 }
                 else -> {
                     val initialRequest = buildRequest(toolId, trimmedInput, extraParam?.trim())
@@ -89,124 +105,182 @@ class MasterApiRepository {
         }
     }
 
+    private data class NamedServerCall(
+        val id: String,
+        val displayName: String,
+        val execute: suspend () -> Result<ToolResponseResult>
+    )
+
     /**
-     * 3-API resilient TikTok download pipeline (replaces previous trendsee endpoint):
-     * 1. POST https://postowl.io/api/free-tools/video-downloader  {"platform":"tiktok","url":"..."}
-     * 2. GET  https://tikwm.com/api/?url=<encoded_url>
-     * 3. POST https://tikdown.com/api/extract.php                 {"url":"..."}
+     * Runs all configured servers for a platform in parallel when mode is AUTO ("fastest-wins"),
+     * immediately returning the fastest valid media response and cancelling slower in-flight calls.
+     * When a specific serverId is chosen manually, executes that exact server directly.
      */
-    private fun executeTikTokDownload(
+    private suspend fun executeMultiServerPipeline(
+        calls: List<NamedServerCall>,
+        selectedServerId: String,
+        allowImages: Boolean,
+        fallbackErrorMessage: String
+    ): Result<ToolResponseResult> {
+        val manualCall = if (selectedServerId != ApiServerCatalog.AUTO_SERVER_ID) {
+            calls.firstOrNull { it.id == selectedServerId }
+        } else {
+            null
+        }
+
+        if (manualCall != null) {
+            val attempt = runCatching { manualCall.execute() }
+            val outcome = attempt.getOrNull()
+            if (outcome != null && !hasNoDownloadableMedia(outcome, allowImages = allowImages)) {
+                return outcome.map { it.copy(serverLabel = "${manualCall.displayName} • Manual") }
+            }
+            val errMsg = attempt.exceptionOrNull()?.localizedMessage
+                ?: outcome?.exceptionOrNull()?.localizedMessage
+            return Result.failure(
+                IOException(
+                    errMsg?.let { "${manualCall.displayName} failed: $it. Try Auto (Fastest) or another server." }
+                        ?: "${manualCall.displayName} could not fetch this video. Try Auto (Fastest) or another server."
+                )
+            )
+        }
+
+        // Auto (Fastest) parallel race across all servers with automatic resilience on failure
+        return coroutineScope {
+            val resultsChannel = Channel<Pair<NamedServerCall, Result<ToolResponseResult>>>(calls.size)
+            val jobs = calls.map { serverCall ->
+                launch(Dispatchers.IO) {
+                    val outcome = runCatching { serverCall.execute() }
+                        .getOrElse { Result.failure(it) }
+                    resultsChannel.trySend(serverCall to outcome)
+                }
+            }
+
+            var lastError: Throwable? = null
+            var received = 0
+            while (received < calls.size) {
+                val (winnerCall, outcome) = resultsChannel.receive()
+                received++
+                if (!hasNoDownloadableMedia(outcome, allowImages = allowImages)) {
+                    jobs.forEach { it.cancel() }
+                    resultsChannel.close()
+                    return@coroutineScope outcome.map {
+                        it.copy(serverLabel = "${winnerCall.displayName} • Fastest")
+                    }
+                }
+                lastError = outcome.exceptionOrNull() ?: lastError
+            }
+            resultsChannel.close()
+            Result.failure(
+                IOException(lastError?.localizedMessage ?: fallbackErrorMessage)
+            )
+        }
+    }
+
+    /**
+     * 3-API TikTok download pipeline (Auto Fastest Race or Manual Server):
+     * 1. postowl  -> POST https://postowl.io/api/free-tools/video-downloader
+     * 2. tikwm    -> GET  https://tikwm.com/api/?url=<encoded_url>
+     * 3. tikdown  -> POST https://tikdown.com/api/extract.php
+     */
+    private suspend fun executeTikTokDownload(
         tiktokUrl: String,
+        selectedServerId: String,
         startTime: Long
     ): Result<ToolResponseResult> {
-        var lastError: Throwable? = null
-        val requests = listOf(
-            buildPostOwlTikTokRequest(tiktokUrl),
-            buildTikWmRequest(tiktokUrl),
-            buildTikDownRequest(tiktokUrl)
+        val calls = listOf(
+            NamedServerCall("postowl", "PostOwl") {
+                executeSingleRequest(ApiToolId.TIKTOK_DL, buildPostOwlTikTokRequest(tiktokUrl), tiktokUrl, startTime)
+            },
+            NamedServerCall("tikwm", "TikWM") {
+                executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikWmRequest(tiktokUrl), tiktokUrl, startTime)
+            },
+            NamedServerCall("tikdown", "TikDown") {
+                executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikDownRequest(tiktokUrl), tiktokUrl, startTime)
+            }
         )
-
-        for (req in requests) {
-            val attempt = runCatching {
-                executeSingleRequest(ApiToolId.TIKTOK_DL, req, tiktokUrl, startTime)
-            }
-            val outcome = attempt.getOrNull()
-            if (outcome != null && !hasNoDownloadableMedia(outcome, allowImages = false)) {
-                return outcome
-            }
-            lastError = attempt.exceptionOrNull() ?: outcome?.exceptionOrNull() ?: lastError
-        }
-
-        return Result.failure(
-            IOException(
-                lastError?.localizedMessage
-                    ?: "Could not fetch downloadable TikTok video. Make sure the video is public and try again."
-            )
+        return executeMultiServerPipeline(
+            calls = calls,
+            selectedServerId = selectedServerId,
+            allowImages = false,
+            fallbackErrorMessage = "Could not fetch downloadable TikTok video. Make sure the video is public and try again."
         )
     }
 
     /**
-     * 3-API resilient Facebook download pipeline (2 new APIs + existing fdown.isuru.eu.org):
-     * 1. POST https://fbsave.io/api/facebook/fetch      {"url":"..."}
-     * 2. POST https://fbdown.blog/get.php               url=<url>
-     * 3. POST https://fdown.isuru.eu.org/download       {"url":"...","quality":"best"}
+     * 3-API Facebook download pipeline (Auto Fastest Race or Manual Server):
+     * 1. fbsave -> POST https://fbsave.io/api/facebook/fetch
+     * 2. fbdown -> POST https://fbdown.blog/get.php
+     * 3. fdown  -> POST https://fdown.isuru.eu.org/download
      */
-    private fun executeFacebookDownload(
+    private suspend fun executeFacebookDownload(
         fbUrl: String,
+        selectedServerId: String,
         startTime: Long
     ): Result<ToolResponseResult> {
-        var lastError: Throwable? = null
-        val requests = listOf(
-            buildFbSaveRequest(fbUrl),
-            buildFbDownBlogRequest(fbUrl),
-            buildFdownIsuruRequest(fbUrl)
+        val calls = listOf(
+            NamedServerCall("fbsave", "FbSave") {
+                executeSingleRequest(ApiToolId.FACEBOOK_DL, buildFbSaveRequest(fbUrl), fbUrl, startTime)
+            },
+            NamedServerCall("fbdown", "FbDown") {
+                executeSingleRequest(ApiToolId.FACEBOOK_DL, buildFbDownBlogRequest(fbUrl), fbUrl, startTime)
+            },
+            NamedServerCall("fdown", "Fdown") {
+                executeSingleRequest(ApiToolId.FACEBOOK_DL, buildFdownIsuruRequest(fbUrl), fbUrl, startTime)
+            }
         )
-
-        for (req in requests) {
-            val attempt = runCatching {
-                executeSingleRequest(ApiToolId.FACEBOOK_DL, req, fbUrl, startTime)
-            }
-            val outcome = attempt.getOrNull()
-            if (outcome != null && !hasNoDownloadableMedia(outcome, allowImages = false)) {
-                return outcome
-            }
-            lastError = attempt.exceptionOrNull() ?: outcome?.exceptionOrNull() ?: lastError
-        }
-
-        return Result.failure(
-            IOException(
-                lastError?.localizedMessage
-                    ?: "Could not fetch downloadable Facebook video. Make sure the post or reel is public and try again."
-            )
+        return executeMultiServerPipeline(
+            calls = calls,
+            selectedServerId = selectedServerId,
+            allowImages = false,
+            fallbackErrorMessage = "Could not fetch downloadable Facebook video. Make sure the post or reel is public and try again."
         )
     }
 
     /**
-     * 2-API resilient Instagram download pipeline (new 2-step guard_token API + existing instadl.org):
-     * 1. getinsaver.com 2-step:
-     *    Step 1: POST download-handler.php (action=guard_token) -> obtain guard_token
-     *    Step 2: POST download-handler.php (url=<url>&guard_token=<token>) -> download URLs
-     * 2. Existing fallback: POST https://www.instadl.org/api/download  {"url":"..."}
+     * 2-API Instagram download pipeline (Auto Fastest Race or Manual Server):
+     * 1. getinsaver -> 2-step guard_token + download-handler.php
+     * 2. instadl    -> POST https://www.instadl.org/api/download
      */
-    private fun executeInstagramDownload(
+    private suspend fun executeInstagramDownload(
         instaUrl: String,
+        selectedServerId: String,
         startTime: Long
     ): Result<ToolResponseResult> {
-        var lastError: Throwable? = null
-
-        // Stage 1: getinsaver.com 2-step guard_token flow
-        val guardAttempt = runCatching {
-            val token = fetchGetInsaverGuardToken()
-            if (!token.isNullOrBlank()) {
-                val dlReq = buildGetInsaverDownloadRequest(instaUrl, token)
-                executeSingleRequest(ApiToolId.INSTAGRAM_DL, dlReq, instaUrl, startTime)
-            } else {
-                null
+        val calls = listOf(
+            NamedServerCall("getinsaver", "Insaver") {
+                val token = fetchGetInsaverGuardToken()
+                if (token.isNullOrBlank()) {
+                    Result.failure(IOException("Could not initialize Insaver session token."))
+                } else {
+                    val dlReq = buildGetInsaverDownloadRequest(instaUrl, token)
+                    executeSingleRequest(ApiToolId.INSTAGRAM_DL, dlReq, instaUrl, startTime)
+                }
+            },
+            NamedServerCall("instadl", "InstaDL") {
+                executeSingleRequest(ApiToolId.INSTAGRAM_DL, buildInstaDlRequest(instaUrl), instaUrl, startTime)
             }
-        }
-        val guardOutcome = guardAttempt.getOrNull()
-        if (guardOutcome != null && !hasNoDownloadableMedia(guardOutcome, allowImages = true)) {
-            return guardOutcome
-        }
-        lastError = guardAttempt.exceptionOrNull() ?: guardOutcome?.exceptionOrNull() ?: lastError
-
-        // Stage 2: Existing instadl.org fallback
-        val fallbackAttempt = runCatching {
-            val fallbackReq = buildInstaDlRequest(instaUrl)
-            executeSingleRequest(ApiToolId.INSTAGRAM_DL, fallbackReq, instaUrl, startTime)
-        }
-        val fallbackOutcome = fallbackAttempt.getOrNull()
-        if (fallbackOutcome != null && !hasNoDownloadableMedia(fallbackOutcome, allowImages = true)) {
-            return fallbackOutcome
-        }
-        lastError = fallbackAttempt.exceptionOrNull() ?: fallbackOutcome?.exceptionOrNull() ?: lastError
-
-        return Result.failure(
-            IOException(
-                lastError?.localizedMessage
-                    ?: "Could not fetch downloadable Instagram media. Make sure the post or reel is public and try again."
-            )
         )
+        return executeMultiServerPipeline(
+            calls = calls,
+            selectedServerId = selectedServerId,
+            allowImages = true,
+            fallbackErrorMessage = "Could not fetch downloadable Instagram media. Make sure the post or reel is public and try again."
+        )
+    }
+
+    private fun buildPintSaveRequest(inputUrl: String): Request {
+        val multipart = MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("url", inputUrl)
+            .build()
+        return Request.Builder()
+            .url("https://pintsave.net/api/fetch-media")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://pintsave.net")
+            .header("Referer", "https://pintsave.net/")
+            .post(multipart)
+            .build()
     }
 
     private fun buildPostOwlTikTokRequest(inputUrl: String): Request {
@@ -1077,18 +1151,8 @@ class MasterApiRepository {
                     .build()
             }
 
-            // Pinterest Video Downloader API
-            ApiToolId.PINTEREST_DL -> {
-                val formBody = FormBody.Builder()
-                    .add("url", input)
-                    .build()
-                baseHeaders
-                    .url("https://www.printdwn.com/")
-                    .header("Origin", "https://www.printdwn.com")
-                    .header("Referer", "https://www.printdwn.com/")
-                    .post(formBody)
-                    .build()
-            }
+            // Pinterest Video & Image Downloader API (pintsave.net multipart/form-data)
+            ApiToolId.PINTEREST_DL -> buildPintSaveRequest(input)
 
             // X (Twitter) Video Downloader API
             ApiToolId.X_TWITTER_DL -> {

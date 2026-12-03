@@ -92,7 +92,8 @@ data class ToolResponseResult(
     val commentsCount: String? = null,
     val sharesCount: String? = null,
     val viewsCount: String? = null,
-    val durationText: String? = null
+    val durationText: String? = null,
+    val serverLabel: String? = null
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -119,7 +120,8 @@ data class ToolResponseResult(
             commentsCount == other.commentsCount &&
             sharesCount == other.sharesCount &&
             viewsCount == other.viewsCount &&
-            durationText == other.durationText
+            durationText == other.durationText &&
+            serverLabel == other.serverLabel
     }
 
     override fun hashCode(): Int {
@@ -151,6 +153,43 @@ data class RecentRunItem(
     val statusLabel: String,
     val isSuccess: Boolean
 )
+
+data class ApiServerOption(
+    val id: String,
+    val label: String,
+    val shortName: String
+)
+
+object ApiServerCatalog {
+    const val AUTO_SERVER_ID = "auto"
+
+    private val tiktokServers = listOf(
+        ApiServerOption(AUTO_SERVER_ID, "Auto (Fastest)", "Auto"),
+        ApiServerOption("postowl", "Server 1 • PostOwl", "PostOwl"),
+        ApiServerOption("tikwm", "Server 2 • TikWM", "TikWM"),
+        ApiServerOption("tikdown", "Server 3 • TikDown", "TikDown")
+    )
+
+    private val facebookServers = listOf(
+        ApiServerOption(AUTO_SERVER_ID, "Auto (Fastest)", "Auto"),
+        ApiServerOption("fbsave", "Server 1 • FbSave", "FbSave"),
+        ApiServerOption("fbdown", "Server 2 • FbDown", "FbDown"),
+        ApiServerOption("fdown", "Server 3 • Fdown", "Fdown")
+    )
+
+    private val instagramServers = listOf(
+        ApiServerOption(AUTO_SERVER_ID, "Auto (Fastest)", "Auto"),
+        ApiServerOption("getinsaver", "Server 1 • Insaver", "Insaver"),
+        ApiServerOption("instadl", "Server 2 • InstaDL", "InstaDL")
+    )
+
+    fun optionsFor(toolId: ApiToolId): List<ApiServerOption> = when (toolId) {
+        ApiToolId.TIKTOK_DL -> tiktokServers
+        ApiToolId.FACEBOOK_DL -> facebookServers
+        ApiToolId.INSTAGRAM_DL -> instagramServers
+        else -> emptyList()
+    }
+}
 
 object ApiToolCatalog {
     val allTools: List<ApiToolSpec> = listOf(

@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -85,9 +86,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.model.ApiServerCatalog
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
+import com.example.data.network.ResponseParser
 import com.example.ui.components.DeveloperProfileDialog
 import com.example.ui.components.EditDisplayNameDialog
 import com.example.ui.components.HistoryReportDialog
@@ -106,11 +109,15 @@ import com.example.ui.viewmodel.MasterViewModel
 import com.example.util.configureAppCheck
 
 class MainActivity : ComponentActivity() {
+    private var pendingSharedText by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // STEP 1: Configure Firebase App Check with launch intent before any UI or Firebase calls
         configureAppCheck(this, intent)
+
+        extractSharedText(intent)?.let { pendingSharedText = it }
 
         enableEdgeToEdge()
         setContent {
@@ -121,10 +128,24 @@ class MainActivity : ComponentActivity() {
             SRMasterKitTheme(darkTheme = isDarkMode) {
                 UniqueDlApp(
                     viewModel = viewModel,
-                    aiChatViewModel = aiChatViewModel
+                    aiChatViewModel = aiChatViewModel,
+                    pendingSharedText = pendingSharedText,
+                    onConsumeSharedText = { pendingSharedText = null }
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedText(intent)?.let { pendingSharedText = it }
+    }
+
+    private fun extractSharedText(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_SEND) return null
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+        return text?.takeIf { it.isNotBlank() }
     }
 }
 
@@ -145,14 +166,16 @@ private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
 @Composable
 private fun UniqueDlApp(
     viewModel: MasterViewModel,
-    aiChatViewModel: AiChatViewModel
+    aiChatViewModel: AiChatViewModel,
+    pendingSharedText: String? = null,
+    onConsumeSharedText: () -> Unit = {}
 ) {
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val chatUiState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
-    var showSplash by rememberSaveable { mutableStateOf(true) }
+    var showSplash by rememberSaveable { mutableStateOf(pendingSharedText.isNullOrBlank()) }
 
     // Track foreground active usage duration locally on-device
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -201,6 +224,32 @@ private fun UniqueDlApp(
             launchSingleTop = true
             restoreState = true
         }
+    }
+
+    // Handle incoming "Share to Unique DL" links or phone numbers from other apps
+    LaunchedEffect(pendingSharedText) {
+        val shared = pendingSharedText?.trim() ?: return@LaunchedEffect
+        showSplash = false
+        val extractedUrl = ResponseParser.extractFirstUrl(shared)
+        val detectedTool = ResponseParser.detectToolFromUrl(extractedUrl ?: shared)
+        if (detectedTool != null) {
+            val payload = if (detectedTool == ApiToolId.NUMBER_INFO) {
+                ResponseParser.extractPhoneNumber(shared) ?: shared
+            } else {
+                extractedUrl ?: shared
+            }
+            viewModel.updateToolInput(detectedTool, payload)
+            viewModel.executeTool(detectedTool, payload)
+            if (detectedTool == ApiToolId.NUMBER_INFO) {
+                navigateTopLevel(TopLevelDestination.NUMBER_INFO)
+            } else {
+                navigateToTool(detectedTool)
+            }
+        } else {
+            aiChatViewModel.updateInput(shared)
+            navigateTopLevel(TopLevelDestination.AI_CHAT)
+        }
+        onConsumeSharedText()
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -317,7 +366,14 @@ private fun UniqueDlApp(
                                             aiChatViewModel.sendMessage(overrideText)
                                         },
                                         onRetry = aiChatViewModel::retryMessage,
-                                        onClearChat = aiChatViewModel::clearChat
+                                        onClearChat = aiChatViewModel::clearChat,
+                                        onToggleAutoCaption = aiChatViewModel::toggleAutoCaption,
+                                        onVideoCaptionAction = { msgId, style ->
+                                            if (!chatUiState.isBusy) {
+                                                viewModel.recordAiChatInteraction()
+                                            }
+                                            aiChatViewModel.generateVideoCaptionAction(msgId, style)
+                                        }
                                     )
                                 }
 
@@ -385,6 +441,11 @@ private fun UniqueDlApp(
                                             onExtraParamChange = { viewModel.updateToolExtraParam(toolId, it) },
                                             onExecute = { viewModel.executeTool(toolId) },
                                             onClearResult = { viewModel.clearToolResult(toolId) },
+                                            selectedServerId = uiState.selectedServers[toolId]
+                                                ?: ApiServerCatalog.AUTO_SERVER_ID,
+                                            onSelectServer = { serverId ->
+                                                viewModel.selectServer(toolId, serverId)
+                                            },
                                             onSwitchTool = { targetTool, link ->
                                                 viewModel.updateToolInput(targetTool, link)
                                                 viewModel.executeTool(targetTool, link)
