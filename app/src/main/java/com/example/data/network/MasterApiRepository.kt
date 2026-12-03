@@ -187,10 +187,10 @@ class MasterApiRepository {
     }
 
     /**
-     * 3-API TikTok download pipeline (Auto Fastest Race or Manual Server):
-     * 1. postowl  -> POST https://postowl.io/api/free-tools/video-downloader
-     * 2. tikwm    -> GET  https://tikwm.com/api/?url=<encoded_url>
-     * 3. tikdown  -> POST https://tikdown.com/api/extract.php
+     * 3-Server TikTok download pipeline (Auto Fastest Race or Manual Server):
+     * 1. postowl  -> PostOwl API + resilient TiklyDown (v1/v3) backup
+     * 2. tikwm    -> TikWM HD API (www.tikwm.com/api/?url=...&hd=1) with 1x rate-limit retry
+     * 3. tikdown  -> TikDown (form-urlencoded + JSON) + TDown Cloud Worker + LoveTik backup
      */
     private suspend fun executeTikTokDownload(
         tiktokUrl: String,
@@ -198,14 +198,14 @@ class MasterApiRepository {
         startTime: Long
     ): Result<ToolResponseResult> {
         val calls = listOf(
-            NamedServerCall("postowl", "PostOwl") {
-                executeSingleRequest(ApiToolId.TIKTOK_DL, buildPostOwlTikTokRequest(tiktokUrl), tiktokUrl, startTime)
+            NamedServerCall("postowl", "PostOwl+") {
+                executeTikTokServer1PostOwlPlus(tiktokUrl, startTime)
             },
-            NamedServerCall("tikwm", "TikWM") {
-                executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikWmRequest(tiktokUrl), tiktokUrl, startTime)
+            NamedServerCall("tikwm", "TikWM HD") {
+                executeTikTokServer2TikWmHd(tiktokUrl, startTime)
             },
-            NamedServerCall("tikdown", "TikDown") {
-                executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikDownRequest(tiktokUrl), tiktokUrl, startTime)
+            NamedServerCall("tikdown", "TikDown+") {
+                executeTikTokServer3TikDownPlus(tiktokUrl, startTime)
             }
         )
         return executeMultiServerPipeline(
@@ -214,6 +214,112 @@ class MasterApiRepository {
             allowImages = false,
             fallbackErrorMessage = "Could not fetch downloadable TikTok video. Make sure the video is public and try again."
         )
+    }
+
+    private suspend fun executeTikTokServer1PostOwlPlus(
+        tiktokUrl: String,
+        startTime: Long
+    ): Result<ToolResponseResult> {
+        val postOwlAttempt = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildPostOwlTikTokRequest(tiktokUrl), tiktokUrl, startTime)
+        }.getOrNull()
+        if (postOwlAttempt != null && !hasNoDownloadableMedia(postOwlAttempt, allowImages = false)) {
+            return postOwlAttempt
+        }
+
+        // Resilient backup: TiklyDown v1 -> v3 (clean JSON with no-watermark MP4, audio & stats)
+        val tiklyV1 = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildTiklyDownRequest(tiktokUrl, version = 1), tiktokUrl, startTime)
+        }.getOrNull()
+        if (tiklyV1 != null && !hasNoDownloadableMedia(tiklyV1, allowImages = false)) {
+            return tiklyV1
+        }
+
+        val tiklyV3 = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildTiklyDownRequest(tiktokUrl, version = 3), tiktokUrl, startTime)
+        }.getOrNull()
+        if (tiklyV3 != null && !hasNoDownloadableMedia(tiklyV3, allowImages = false)) {
+            return tiklyV3
+        }
+
+        return postOwlAttempt
+            ?: tiklyV1
+            ?: tiklyV3
+            ?: Result.failure(IOException("Server 1 could not fetch this TikTok video."))
+    }
+
+    private suspend fun executeTikTokServer2TikWmHd(
+        tiktokUrl: String,
+        startTime: Long
+    ): Result<ToolResponseResult> {
+        val first = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikWmRequest(tiktokUrl, hd = true), tiktokUrl, startTime)
+        }.getOrNull()
+        if (first != null && !hasNoDownloadableMedia(first, allowImages = false)) {
+            return first
+        }
+        // TikWM enforces 1 req/sec on free tier; wait briefly and retry once if rate-limited
+        val errText = first?.exceptionOrNull()?.localizedMessage.orEmpty()
+        if (errText.contains("limit", ignoreCase = true) || errText.contains("429")) {
+            delay(1_150L)
+            val retry = runCatching {
+                executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikWmRequest(tiktokUrl, hd = true), tiktokUrl, startTime)
+            }.getOrNull()
+            if (retry != null && !hasNoDownloadableMedia(retry, allowImages = false)) {
+                return retry
+            }
+        }
+        // Fallback without hd=1 parameter in case HD stream fetch failed
+        val standard = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikWmRequest(tiktokUrl, hd = false), tiktokUrl, startTime)
+        }.getOrNull()
+        if (standard != null && !hasNoDownloadableMedia(standard, allowImages = false)) {
+            return standard
+        }
+        return first ?: standard ?: Result.failure(IOException("TikWM could not fetch this TikTok video."))
+    }
+
+    private suspend fun executeTikTokServer3TikDownPlus(
+        tiktokUrl: String,
+        startTime: Long
+    ): Result<ToolResponseResult> {
+        // 1. Try TikDown PHP endpoint with form-urlencoded (expected by $_POST['url'])
+        val tikDownForm = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikDownFormRequest(tiktokUrl), tiktokUrl, startTime)
+        }.getOrNull()
+        if (tikDownForm != null && !hasNoDownloadableMedia(tikDownForm, allowImages = false)) {
+            return tikDownForm
+        }
+
+        // 2. Fast keyless Cloudflare Worker JSON endpoint (returns direct no-WM MP4 + audio + stats)
+        val tdownCloud = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildTDownCloudRequest(tiktokUrl), tiktokUrl, startTime)
+        }.getOrNull()
+        if (tdownCloud != null && !hasNoDownloadableMedia(tdownCloud, allowImages = false)) {
+            return tdownCloud
+        }
+
+        // 3. LoveTik AJAX form backup
+        val loveTik = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildLoveTikRequest(tiktokUrl), tiktokUrl, startTime)
+        }.getOrNull()
+        if (loveTik != null && !hasNoDownloadableMedia(loveTik, allowImages = false)) {
+            return loveTik
+        }
+
+        // 4. Legacy TikDown JSON request fallback
+        val tikDownJson = runCatching {
+            executeSingleRequest(ApiToolId.TIKTOK_DL, buildTikDownJsonRequest(tiktokUrl), tiktokUrl, startTime)
+        }.getOrNull()
+        if (tikDownJson != null && !hasNoDownloadableMedia(tikDownJson, allowImages = false)) {
+            return tikDownJson
+        }
+
+        return tdownCloud
+            ?: tikDownForm
+            ?: loveTik
+            ?: tikDownJson
+            ?: Result.failure(IOException("Server 3 could not fetch this TikTok video."))
     }
 
     /**
@@ -302,14 +408,23 @@ class MasterApiRepository {
             .url("https://postowl.io/api/free-tools/video-downloader")
             .header("User-Agent", BROWSER_USER_AGENT)
             .header("Accept", "application/json, text/plain, */*")
+            .header("Accept-Language", "en-US,en;q=0.9")
             .header("Origin", "https://postowl.io")
-            .header("Referer", "https://postowl.io/")
+            .header("Referer", "https://postowl.io/free-tools/tiktok-video-downloader")
+            .header("Sec-Fetch-Dest", "empty")
+            .header("Sec-Fetch-Mode", "cors")
+            .header("Sec-Fetch-Site", "same-origin")
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
             .build()
     }
 
-    private fun buildTikWmRequest(inputUrl: String): Request {
-        val httpUrl = "https://tikwm.com/api/".toHttpUrl()
+    private fun buildTiklyDownRequest(inputUrl: String, version: Int): Request {
+        val base = if (version == 3) {
+            "https://api.tiklydown.eu.org/api/download/v3"
+        } else {
+            "https://api.tiklydown.eu.org/api/download"
+        }
+        val httpUrl = base.toHttpUrl()
             .newBuilder()
             .addQueryParameter("url", inputUrl)
             .build()
@@ -317,12 +432,42 @@ class MasterApiRepository {
             .url(httpUrl)
             .header("User-Agent", BROWSER_USER_AGENT)
             .header("Accept", "application/json, text/plain, */*")
-            .header("Referer", "https://tikwm.com/")
             .get()
             .build()
     }
 
-    private fun buildTikDownRequest(inputUrl: String): Request {
+    private fun buildTikWmRequest(inputUrl: String, hd: Boolean = true): Request {
+        val builder = "https://www.tikwm.com/api/".toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("url", inputUrl)
+        if (hd) {
+            builder.addQueryParameter("hd", "1")
+        }
+        return Request.Builder()
+            .url(builder.build())
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Referer", "https://www.tikwm.com/")
+            .get()
+            .build()
+    }
+
+    private fun buildTikDownFormRequest(inputUrl: String): Request {
+        val formBody = FormBody.Builder()
+            .add("url", inputUrl)
+            .build()
+        return Request.Builder()
+            .url("https://tikdown.com/api/extract.php")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://tikdown.com")
+            .header("Referer", "https://tikdown.com/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(formBody)
+            .build()
+    }
+
+    private fun buildTikDownJsonRequest(inputUrl: String): Request {
         val payload = JSONObject()
             .put("url", inputUrl)
             .toString()
@@ -333,6 +478,34 @@ class MasterApiRepository {
             .header("Origin", "https://tikdown.com")
             .header("Referer", "https://tikdown.com/")
             .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+    }
+
+    private fun buildTDownCloudRequest(inputUrl: String): Request {
+        val httpUrl = "https://tdownv4.sl-bjs.workers.dev/".toHttpUrl()
+            .newBuilder()
+            .addQueryParameter("down", inputUrl)
+            .build()
+        return Request.Builder()
+            .url(httpUrl)
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .get()
+            .build()
+    }
+
+    private fun buildLoveTikRequest(inputUrl: String): Request {
+        val formBody = FormBody.Builder()
+            .add("query", inputUrl)
+            .build()
+        return Request.Builder()
+            .url("https://lovetik.com/api/ajax/search")
+            .header("User-Agent", BROWSER_USER_AGENT)
+            .header("Accept", "application/json, text/plain, */*")
+            .header("Origin", "https://lovetik.com")
+            .header("Referer", "https://lovetik.com/")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .post(formBody)
             .build()
     }
 

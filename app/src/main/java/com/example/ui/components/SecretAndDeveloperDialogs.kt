@@ -51,57 +51,16 @@ import com.example.ui.theme.BrandEmerald
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.ErrorRed
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateContentSize
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Shield
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.platform.LocalContext
-import com.example.util.MediaSaver
-import com.example.util.applyCustomAppCheckDebugToken
-import com.example.util.getOrCreateDeviceDebugToken
-import com.example.util.isCustomAppCheckDebugMode
-import com.example.util.resetAppCheckToAutoRecaptcha
-import com.example.util.verifyAppCheckTokenAsync
-
 @Composable
 fun DeveloperProfileDialog(
     visible: Boolean,
     isDarkMode: Boolean,
     totalExecutions: Int,
-    expandAiSetupInitially: Boolean = false,
     onDismiss: () -> Unit,
     onToggleDarkMode: () -> Unit,
     onOpenHistoryReport: () -> Unit = {}
 ) {
     if (!visible) return
-
-    val context = LocalContext.current
-    var showAiSetup by remember(visible, expandAiSetupInitially) {
-        mutableStateOf(expandAiSetupInitially)
-    }
-    var isDebugTokenMode by remember(visible) {
-        mutableStateOf(isCustomAppCheckDebugMode(context))
-    }
-    var tokenInput by remember(visible) {
-        mutableStateOf(getOrCreateDeviceDebugToken(context))
-    }
-    var isTestingToken by remember(visible) { mutableStateOf(false) }
-    var testPassed by remember(visible) { mutableStateOf<Boolean?>(null) }
-    var testStatusMessage by remember(visible) { mutableStateOf<String?>(null) }
-
-    fun runTokenVerification() {
-        isTestingToken = true
-        testStatusMessage = null
-        verifyAppCheckTokenAsync { ok, message ->
-            isTestingToken = false
-            testPassed = ok
-            testStatusMessage = message
-        }
-    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -134,9 +93,7 @@ fun DeveloperProfileDialog(
         },
         text = {
             Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .animateContentSize(),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
@@ -184,180 +141,6 @@ fun DeveloperProfileDialog(
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
-                    }
-                }
-
-                // AI Chat App Check Setup & Diagnostics (for physical Debug APKs)
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    border = BorderStroke(
-                        0.8.dp,
-                        if (showAiSetup) BrandEmerald.copy(alpha = 0.45f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Surface(
-                            onClick = { showAiSetup = !showAiSetup },
-                            color = Color.Transparent,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("toggle_ai_appcheck_setup")
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isDebugTokenMode) Icons.Rounded.VerifiedUser else Icons.Rounded.Shield,
-                                        contentDescription = null,
-                                        tint = BrandEmerald,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Column {
-                                        Text(
-                                            text = "AI Chat App Check Setup",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = if (isDebugTokenMode) "Mode: Debug Token" else "Mode: Auto (reCAPTCHA)",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = if (showAiSetup) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(visible = showAiSetup) {
-                            Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                                Text(
-                                    text = "If AI Chat shows an App Check error on a sideloaded Debug APK, copy this device token, add it in Firebase Console → App Check → Apps → Unique DL → Manage debug tokens, then tap Apply & Test.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                OutlinedTextField(
-                                    value = tokenInput,
-                                    onValueChange = { tokenInput = it },
-                                    singleLine = true,
-                                    label = { Text("App Check Debug Token") },
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = {
-                                                MediaSaver.copyToClipboard(context, "App Check Debug Token", tokenInput.trim())
-                                            },
-                                            modifier = Modifier.testTag("copy_appcheck_token_button")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ContentCopy,
-                                                contentDescription = "Copy token",
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("appcheck_token_input")
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Button(
-                                        onClick = {
-                                            val applied = applyCustomAppCheckDebugToken(context, tokenInput)
-                                            if (applied) {
-                                                isDebugTokenMode = true
-                                                runTokenVerification()
-                                            } else {
-                                                testPassed = false
-                                                testStatusMessage = "Enter a valid debug token (at least 8 characters)."
-                                            }
-                                        },
-                                        enabled = !isTestingToken,
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = BrandEmerald,
-                                            contentColor = Color.White
-                                        ),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("apply_appcheck_token_button")
-                                    ) {
-                                        if (isTestingToken) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 2.dp,
-                                                color = Color.White
-                                            )
-                                        } else {
-                                            Text(
-                                                text = "Apply & Test",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            resetAppCheckToAutoRecaptcha(context)
-                                            isDebugTokenMode = false
-                                            runTokenVerification()
-                                        },
-                                        enabled = !isTestingToken,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier.testTag("reset_appcheck_auto_button")
-                                    ) {
-                                        Text(
-                                            text = "Auto",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                    }
-                                }
-
-                                if (!testStatusMessage.isNullOrBlank()) {
-                                    Row(
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (testPassed == true) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                                            contentDescription = null,
-                                            tint = if (testPassed == true) EmeraldSuccess else ErrorRed,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = testStatusMessage.orEmpty(),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (testPassed == true) EmeraldSuccess else ErrorRed
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
                 }
 

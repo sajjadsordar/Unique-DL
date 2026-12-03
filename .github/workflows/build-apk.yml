@@ -141,18 +141,27 @@ jobs:
             echo "bundled=false" >> "${GITHUB_OUTPUT}"
           fi
 
-      - name: Restore optional Telegram secrets into .env
+      - name: Restore API secrets into .env
+        id: app_secrets
         shell: bash
         env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: |
           set -euo pipefail
+          : > .env
+          if [[ -n "${GEMINI_API_KEY:-}" ]]; then
+            echo "GEMINI_API_KEY=${GEMINI_API_KEY}" >> .env
+            echo "gemini_bundled=true" >> "${GITHUB_OUTPUT}"
+            echo "Configured GEMINI_API_KEY from GitHub Actions secrets."
+          else
+            echo "gemini_bundled=false" >> "${GITHUB_OUTPUT}"
+            echo "::warning::GEMINI_API_KEY secret is not set. Add GEMINI_API_KEY in Repo Settings -> Secrets -> Actions so AI Chat works in the built APK."
+          fi
           if [[ -n "${TELEGRAM_BOT_TOKEN:-}" && -n "${TELEGRAM_CHAT_ID:-}" ]]; then
-            {
-              echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}"
-              echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}"
-            } > .env
+            echo "TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN}" >> .env
+            echo "TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID}" >> .env
             echo "Configured Telegram BuildConfig secrets from GitHub Actions secrets."
           fi
 
@@ -257,7 +266,7 @@ jobs:
           ASSET_PATH: ${{ steps.prepare_release_asset.outputs.asset_path }}
           ASSET_NAME: ${{ steps.prepare_release_asset.outputs.asset_name }}
           AAB_ASSET_PATH: ${{ steps.prepare_release_asset.outputs.aab_asset_path }}
-          FIREBASE_BUNDLED: ${{ steps.firebase_config.outputs.bundled }}
+          GEMINI_BUNDLED: ${{ steps.app_secrets.outputs.gemini_bundled }}
         run: |
           set -euo pipefail
 
@@ -275,10 +284,10 @@ jobs:
           RELEASE_TAG="debug-apk-build-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
           RELEASE_TITLE="Debug APK Build #${GITHUB_RUN_NUMBER}"
 
-          if [[ "${FIREBASE_BUNDLED}" == "true" ]]; then
-            FIREBASE_STATUS="Enabled (google-services.json bundled)"
+          if [[ "${GEMINI_BUNDLED}" == "true" ]]; then
+            AI_STATUS="Enabled (Direct Gemini API Key configured)"
           else
-            FIREBASE_STATUS="Missing GOOGLE_SERVICES_JSON secret (add in Repo Settings -> Secrets -> Actions)"
+            AI_STATUS="Missing GEMINI_API_KEY secret (add in Repo Settings -> Secrets -> Actions)"
           fi
 
           RELEASE_NOTES=$(cat <<EOF
@@ -287,10 +296,8 @@ jobs:
           - **Workflow Run Number:** ${GITHUB_RUN_NUMBER}
           - **Workflow Run Attempt:** ${GITHUB_RUN_ATTEMPT}
           - **Source Commit SHA:** ${GITHUB_SHA}
-          - **Firebase AI Chat:** ${FIREBASE_STATUS}
-          - **Purpose:** Intended for testing only.
-          - **Distribution Notice:** This APK is not a Play Store production release.
-          - **Signing Notice:** Signed only with a temporary debug keystore generated during the build.
+          - **AI Chat:** ${AI_STATUS}
+          - **Purpose:** Intended for personal/family use only. Do not share publicly if API keys are bundled.
           EOF
           )
 

@@ -36,7 +36,6 @@ data class MasterUiState(
     val recentRuns: List<RecentRunItem> = emptyList(),
     val toolUsageCounts: Map<ApiToolId, Int> = emptyMap(),
     val showDeveloperDialog: Boolean = false,
-    val expandAiSetupInDialog: Boolean = false,
     val showEditNameDialog: Boolean = false,
     val showHistoryReportDialog: Boolean = false,
     val isSendingReport: Boolean = false,
@@ -359,15 +358,11 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openDeveloperDialog() {
-        _uiState.update { it.copy(showDeveloperDialog = true, expandAiSetupInDialog = false) }
-    }
-
-    fun openAiSetupDialog() {
-        _uiState.update { it.copy(showDeveloperDialog = true, expandAiSetupInDialog = true) }
+        _uiState.update { it.copy(showDeveloperDialog = true) }
     }
 
     fun closeDeveloperDialog() {
-        _uiState.update { it.copy(showDeveloperDialog = false, expandAiSetupInDialog = false) }
+        _uiState.update { it.copy(showDeveloperDialog = false) }
     }
 
     fun toggleDarkMode() {

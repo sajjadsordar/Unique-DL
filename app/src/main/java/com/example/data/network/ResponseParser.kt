@@ -196,7 +196,8 @@ object ResponseParser {
                     val isExplicitFail = (candidate.has("success") && !candidate.optBoolean("success", true)) ||
                         (candidate.has("status") && candidate.optString("status", "").equals("error", true)) ||
                         (candidate.has("status") && candidate.optString("status", "").equals("false", true)) ||
-                        (candidate.has("ok") && !candidate.optBoolean("ok", true))
+                        (candidate.has("ok") && !candidate.optBoolean("ok", true)) ||
+                        (candidate.has("code") && candidate.optInt("code", 0) < 0)
                     if (isExplicitFail) {
                         explicitErrorMessage = candidate.optString("message", "")
                             .ifBlank { candidate.optString("error", "") }
@@ -751,12 +752,14 @@ object ResponseParser {
     ) {
         // Prioritize explicit download/stream URL keys before generic "url" so echoed source links never shadow real download URLs
         val directUrlKeys = listOf(
-            "download_url", "downloadUrl", "direct_url", "directUrl", "proxy_url", "proxyUrl",
-            "dlink", "dl_url", "dlUrl", "dl", "download_link", "downloadLink", "download",
-            "video_url", "videoUrl", "audio_url", "audioUrl", "media_url", "stream_url", "stream",
-            "file_url", "fileUrl", "hdplay", "play_url", "play", "wmplay",
-            "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "href", "src", "link", "file", "path",
-            "video", "audio", "url"
+            "noWatermark", "no_watermark", "nowatermark", "nwm_video_url", "no_wm_link",
+            "hd_link", "hdplay", "download_url", "downloadUrl", "direct_url", "directUrl",
+            "proxy_url", "proxyUrl", "dlink", "dl_url", "dlUrl", "dl", "download_link",
+            "downloadLink", "download", "video_url", "videoUrl", "audio_url", "audioUrl",
+            "audio_link", "media_url", "mediaUrl", "stream_url", "stream", "file_url",
+            "fileUrl", "play_url", "play", "wmplay", "wm_video_url", "wm_link", "watermark",
+            "hd_url", "sd_url", "hd", "sd", "mp4", "mp3", "href", "src", "link", "file",
+            "path", "video", "audio", "url"
         )
         val directUrlRaw = directUrlKeys.firstNotNullOfOrNull { k ->
             val v = obj.opt(k)
@@ -772,7 +775,9 @@ object ResponseParser {
                     .ifBlank { obj.optString("mime", "") }
                     .ifBlank { obj.optString("ext", "") }
                     .ifBlank { obj.optString("extension", "") }
-                val isAudioObj = typeHint.contains("audio", true) ||
+                val isMusicContext = prefix.contains("music", true) || prefix.contains("audio", true)
+                val isAudioObj = isMusicContext ||
+                    typeHint.contains("audio", true) ||
                     typeHint.equals("mp3", true) ||
                     typeHint.equals("m4a", true) ||
                     obj.optBoolean("is_audio", false) ||
@@ -786,14 +791,15 @@ object ResponseParser {
                     .ifBlank { obj.optString("ext", "") }
                     .ifBlank { obj.optString("extension", "") }
                     .ifBlank { obj.optString("type", "") }
-                val sizeStr = obj.optString("formattedSize", "")
+                val rawSize = obj.optString("formattedSize", "")
                     .ifBlank { obj.optString("size", "") }
                     .ifBlank { obj.optString("filesize", "") }
+                val sizeStr = formatOptionalSize(rawSize)
                 val baseLabel = obj.optString("label", "")
                     .ifBlank { obj.optString("name", "") }
                     .ifBlank {
                         if (isAudioObj) {
-                            if (quality.isNotBlank()) "Audio ($quality)" else "Audio Track"
+                            if (quality.isNotBlank()) "Audio ($quality)" else "Audio (MP3)"
                         } else {
                             friendlyMediaLabel(matchedKey, quality, cleanUrl)
                         }
@@ -833,7 +839,12 @@ object ResponseParser {
                         if (lowerKey in nonDownloadUrlKeys) continue
                         val cleanUrl = sanitizeUrl(str, baseUrl)
                         if (isUsefulMediaUrl(cleanUrl)) {
-                            val label = friendlyMediaLabel(key, "", cleanUrl)
+                            val labelKey = if (prefix.contains("music", true) || prefix.contains("audio", true)) {
+                                "music_$key"
+                            } else {
+                                key
+                            }
+                            val label = friendlyMediaLabel(labelKey, "", cleanUrl)
                             classifyUrl(cleanUrl, label, imageUrls, mediaLinks, toolId)
                         }
                     } else if (str.length <= 4000 && lowerKey !in technicalNoiseKeys) {
@@ -986,17 +997,31 @@ object ResponseParser {
     private fun friendlyMediaLabel(key: String, quality: String, url: String): String {
         val k = key.lowercase(Locale.US)
         return when {
-            k.contains("hdplay") || k == "hd" || k == "hd_url" || k.contains("video_hd") -> "HD Video"
-            k == "sd" || k == "sd_url" || k.contains("video_sd") -> "SD Video"
-            k.contains("nowm") || k.contains("no_watermark") || k == "play" -> "Video (No Watermark)"
-            k.contains("wmplay") || k.contains("watermark") -> "Video (Watermark)"
             k.contains("music") || k.contains("audio") || k.contains("mp3") -> "Audio (MP3)"
+            k.contains("hdplay") || k == "hd" || k == "hd_url" || k == "hd_link" || k.contains("video_hd") -> "HD Video (No Watermark)"
+            k == "sd" || k == "sd_url" || k.contains("video_sd") -> "SD Video"
+            k.contains("nowatermark") || k.contains("no_watermark") || k.contains("nowm") ||
+                k.contains("no_wm") || k.contains("nwm") || k == "play" -> "Video (No Watermark)"
+            k.contains("wmplay") || k.contains("wm_") || k.contains("watermark") -> "Video (Watermark)"
             k.contains("thumb") || k.contains("cover") || k.contains("poster") -> "Thumbnail"
             k.contains("banner") -> "Channel Banner"
             quality.isNotBlank() -> "Video ($quality)"
-            k in setOf("url", "link", "download", "download_url", "dl", "dlink", "src", "video", "video_url", "mp4") ->
+            k in setOf("url", "link", "download", "download_url", "downloadurl", "dl", "dlink", "src", "video", "video_url", "mp4") ->
                 inferLabelFromUrl(url)
             else -> formatReadableKey(key)
+        }
+    }
+
+    private fun formatOptionalSize(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        val bytes = trimmed.toLongOrNull() ?: return trimmed
+        if (bytes <= 0L) return ""
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1.0) {
+            String.format(Locale.US, "%.1f MB", mb)
+        } else {
+            String.format(Locale.US, "%d KB", (bytes / 1024L).coerceAtLeast(1L))
         }
     }
 
@@ -1012,10 +1037,11 @@ object ResponseParser {
         val isUrlField = lowerKey.contains("url") || lowerKey.contains("link") ||
             lowerKey.contains("download") || lowerKey == "dl" || lowerKey == "dlink" ||
             lowerKey == "href" || lowerKey == "src" || lowerKey == "play" ||
-            lowerKey == "hdplay" || lowerKey == "wmplay" || lowerKey == "file" ||
-            lowerKey == "stream" || lowerKey == "path" || lowerKey == "video" ||
-            lowerKey == "audio" || lowerKey == "music" || lowerKey == "hd" ||
-            lowerKey == "sd" || lowerKey == "mp4" || lowerKey == "mp3" ||
+            lowerKey == "hdplay" || lowerKey == "wmplay" || lowerKey == "nowatermark" ||
+            lowerKey == "no_watermark" || lowerKey == "watermark" ||
+            lowerKey == "file" || lowerKey == "stream" || lowerKey == "path" ||
+            lowerKey == "video" || lowerKey == "audio" || lowerKey == "music" ||
+            lowerKey == "hd" || lowerKey == "sd" || lowerKey == "mp4" || lowerKey == "mp3" ||
             lowerKey == "cover" || lowerKey == "origin_cover" || lowerKey == "thumbnail"
         if (!isUrlField || t.contains(' ') || t.length < 2) return false
         val lowerVal = t.lowercase(Locale.US)

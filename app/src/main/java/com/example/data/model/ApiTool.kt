@@ -165,9 +165,9 @@ object ApiServerCatalog {
 
     private val tiktokServers = listOf(
         ApiServerOption(AUTO_SERVER_ID, "Auto (Fastest)", "Auto"),
-        ApiServerOption("postowl", "Server 1 • PostOwl", "PostOwl"),
-        ApiServerOption("tikwm", "Server 2 • TikWM", "TikWM"),
-        ApiServerOption("tikdown", "Server 3 • TikDown", "TikDown")
+        ApiServerOption("postowl", "Server 1 • PostOwl+", "PostOwl+"),
+        ApiServerOption("tikwm", "Server 2 • TikWM HD", "TikWM HD"),
+        ApiServerOption("tikdown", "Server 3 • TikDown+", "TikDown+")
     )
 
     private val facebookServers = listOf(

@@ -109,16 +109,12 @@ import com.example.ui.theme.SRMasterKitTheme
 import com.example.ui.viewmodel.AiChatViewModel
 import com.example.ui.viewmodel.DisplayNameState
 import com.example.ui.viewmodel.MasterViewModel
-import com.example.util.configureAppCheck
 
 class MainActivity : ComponentActivity() {
     private var pendingSharedText by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        // STEP 1: Configure Firebase App Check with launch intent before any UI or Firebase calls
-        configureAppCheck(this, intent)
 
         extractSharedText(intent)?.let { pendingSharedText = it }
 
@@ -381,8 +377,7 @@ private fun UniqueDlApp(
                                                 viewModel.recordAiChatInteraction()
                                             }
                                             aiChatViewModel.generateVideoCaptionAction(msgId, style)
-                                        },
-                                        onOpenAiSetup = viewModel::openAiSetupDialog
+                                        }
                                     )
                                 }
 
@@ -496,7 +491,6 @@ private fun UniqueDlApp(
         visible = uiState.showDeveloperDialog,
         isDarkMode = isDarkMode,
         totalExecutions = uiState.totalExecutions,
-        expandAiSetupInitially = uiState.expandAiSetupInDialog,
         onDismiss = viewModel::closeDeveloperDialog,
         onToggleDarkMode = viewModel::toggleDarkMode,
         onOpenHistoryReport = viewModel::openHistoryReportDialog

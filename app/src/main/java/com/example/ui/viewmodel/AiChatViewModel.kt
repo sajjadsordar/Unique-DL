@@ -12,21 +12,12 @@ import com.example.data.model.ChatMessage
 import com.example.data.model.ChatRole
 import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
+import com.example.data.network.GeminiDirectClient
+import com.example.data.network.GeminiHttpException
+import com.example.data.network.GeminiTurn
 import com.example.data.network.MasterApiRepository
 import com.example.data.network.ResponseParser
 import com.example.data.prefs.AppPreferences
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.ai.GenerativeModel
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.Content
-import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.ai.type.RequestTimeoutException
-import com.google.firebase.ai.type.ServerException
-import com.google.firebase.ai.type.ThinkingLevel
-import com.google.firebase.ai.type.content
-import com.google.firebase.ai.type.generationConfig
-import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,14 +32,13 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "AiChatViewModel"
-private const val PRIMARY_MODEL = "gemini-4-hydrogen"
-private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val PRIMARY_MODEL = "gemini-2.5-flash"
+private const val FALLBACK_MODEL_1 = "gemini-2.5-flash-lite"
+private const val FALLBACK_MODEL_2 = "gemini-2.0-flash"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val FALLBACK_TIMEOUT_MS = 30_000L
 private const val MAX_HISTORY_ENTRIES = 20
 
-private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
-private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "unavailable",
     "overloaded",
@@ -58,58 +48,32 @@ private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
     "quota",
     "rate limit",
     "too many requests",
-    "deadline exceeded"
+    "deadline exceeded",
+    "not found"
 )
 
 class AiChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val preferences = AppPreferences(application.applicationContext)
     private val repository = MasterApiRepository()
+    private val geminiClient = GeminiDirectClient()
     private val idCounter = AtomicLong(1L)
     private var selectedServers: Map<ApiToolId, String> = emptyMap()
 
-    private val systemPrompt: Content by lazy {
-        content {
-            text(
-                "You are Unique DL AI, the smart assistant inside the Unique DL Android app. " +
-                    "Your creator and developer is Sajjad Sordar. " +
-                    "CRITICAL IDENTITY RULE: Whenever the user asks who you are, who made you, who created you, who developed you, or whose AI you are (for example: 'তুমি কে?', 'তোমাকে কে তৈরি করেছে?', 'কে বানিয়েছে?', 'tumi ke', 'tumake ke banaise', 'tomake ke banayeche', 'who are you?', 'who created you?', 'who made you?'), " +
-                    "always clearly and proudly reply that you are Unique DL AI and you were created by Sajjad Sordar (for example in Bengali: 'আমি Unique DL AI। আমাকে তৈরি করেছেন Sajjad Sordar।' or in Banglish: 'Ami Unique DL AI. Amake toiri korechen Sajjad Sordar.' or in English: 'I am Unique DL AI, created by Sajjad Sordar.'). " +
-                    "Never claim another person or company created you. " +
-                    "Always respond in the same language and style the user writes in (Bengali, Banglish/Romanized Bengali, or English). " +
-                    "You help users with three key capabilities right inside this chat: " +
-                    "1) Video downloading from TikTok, Facebook, Instagram, YouTube, Pinterest, and X (users can paste any video link directly in chat), " +
-                    "2) Phone Number Lookup (users can type or paste any mobile number like 017XXXXXXXX directly in chat to see caller name, SIM company, and WhatsApp/Telegram quick links), " +
-                    "3) Writing viral titles, captions, descriptions, and hashtags. " +
-                    "Keep responses crisp, friendly, modern, and easy to read on mobile."
-            )
-        }
-    }
+    private val systemPrompt: String =
+        "You are Unique DL AI, the smart assistant inside the Unique DL Android app. " +
+            "Your creator and developer is Sajjad Sordar. " +
+            "CRITICAL IDENTITY RULE: Whenever the user asks who you are, who made you, who created you, who developed you, or whose AI you are (for example: 'তুমি কে?', 'তোমাকে কে তৈরি করেছে?', 'কে বানিয়েছে?', 'tumi ke', 'tumake ke banaise', 'tomake ke banayeche', 'who are you?', 'who created you?', 'who made you?'), " +
+            "always clearly and proudly reply that you are Unique DL AI and you were created by Sajjad Sordar (for example in Bengali: 'আমি Unique DL AI। আমাকে তৈরি করেছেন Sajjad Sordar।' or in Banglish: 'Ami Unique DL AI. Amake toiri korechen Sajjad Sordar.' or in English: 'I am Unique DL AI, created by Sajjad Sordar.'). " +
+            "Never claim another person or company created you. " +
+            "Always respond in the same language and style the user writes in (Bengali, Banglish/Romanized Bengali, or English). " +
+            "You help users with three key capabilities right inside this chat: " +
+            "1) Video downloading from TikTok, Facebook, Instagram, YouTube, Pinterest, and X (users can paste any video link directly in chat), " +
+            "2) Phone Number Lookup (users can type or paste any mobile number like 017XXXXXXXX directly in chat to see caller name, SIM company, and WhatsApp/Telegram quick links), " +
+            "3) Writing viral titles, captions, descriptions, and hashtags. " +
+            "Keep responses crisp, friendly, modern, and easy to read on mobile."
 
-    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
-        Firebase.ai.generativeModel(
-            modelName = modelName,
-            systemInstruction = systemPrompt,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = level
-                }
-            }
-        )
-
-    // Primary flagship efficiency model (LOW avoids HTTP 400 and keeps mobile latency fast)
-    private val primaryModel: GenerativeModel by lazy {
-        createModel(modelName = PRIMARY_MODEL, level = ThinkingLevel.LOW)
-    }
-
-    // Ultra-fast Flash-Lite fallback on timeouts, 429 quota, or transient 503 overload
-    private val fallbackModel: GenerativeModel by lazy {
-        createModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
-    }
-
-    // Manage conversation history cleanly ourselves instead of reusing a stateful Chat object.
-    // Reusing a Firebase Chat instance after a failed/timed-out stream can deadlock subsequent turns.
-    private val conversationHistory = mutableListOf<Content>()
+    private val conversationHistory = mutableListOf<GeminiTurn>()
 
     private val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
@@ -143,14 +107,6 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         conversationHistory.clear()
         val keepAutoCaption = _uiState.value.autoCaptionEnabled
         _uiState.update { AiChatUiState(autoCaptionEnabled = keepAutoCaption) }
-    }
-
-    private fun ensureFirebaseReady(): Boolean {
-        val ctx = getApplication<Application>().applicationContext
-        if (FirebaseApp.getApps(ctx).isNotEmpty()) return true
-        return runCatching {
-            FirebaseApp.initializeApp(ctx) != null
-        }.getOrDefault(false)
     }
 
     fun sendMessage(overrideText: String? = null) {
@@ -398,7 +354,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                             _uiState.value.autoCaptionEnabled &&
                             hasRichMetadata
                         val shouldAskAi = (hasCustomQuestion || shouldAutoCaption) &&
-                            ensureFirebaseReady()
+                            geminiClient.hasValidApiKey()
 
                         updateAssistantMessage(assistantMsgId) {
                             it.copy(
@@ -476,12 +432,12 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         prompt: String
     ) {
         viewModelScope.launch {
-            if (!ensureFirebaseReady()) {
-                Log.e(TAG, "FirebaseApp is not initialized (missing google-services.json in APK build).")
+            if (!geminiClient.hasValidApiKey()) {
+                Log.e(TAG, "GEMINI_API_KEY is missing or placeholder in BuildConfig.")
                 val msg = if (containsBengali(prompt)) {
-                    "এই APK বিল্ডে app/google-services.json ফাইলটি নেই। AI চ্যাট চালু করতে AI Studio থেকে সরাসরি APK জেনারেট করুন অথবা GitHub রিপোজিটরির app/ ফোল্ডারে google-services.json যোগ করে আবার বিল্ড করুন। ভিডিও লিংক ও নাম্বার লুকআপ এখনই কাজ করবে।"
+                    "এই বিল্ডে GEMINI_API_KEY সেট করা নেই। AI Studio-এর Secrets প্যানেলে (এবং GitHub-এ বিল্ড করলে Repo Settings → Secrets → Actions-এ) GEMINI_API_KEY যোগ করে নতুন APK বিল্ড করুন। ভিডিও ডাউনলোড ও নাম্বার লুকআপ এখনই কাজ করবে।"
                 } else {
-                    "This APK was built without app/google-services.json (GitHub builds exclude it by default). Download the APK directly from AI Studio, or add app/google-services.json to your GitHub repo and rebuild. Video links and number lookup still work here."
+                    "GEMINI_API_KEY is not configured in this build. Add GEMINI_API_KEY in the AI Studio Secrets panel (and in GitHub Repo Settings → Secrets → Actions for GitHub APK builds), then rebuild."
                 }
                 updateAssistantMessage(assistantMsgId) {
                     it.copy(
@@ -502,9 +458,10 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         keepMediaOnError: Boolean,
         fallbackTextOnError: String? = null
     ) {
-        val attempts: List<Triple<String, GenerativeModel, Long>> = listOf(
-            Triple(PRIMARY_MODEL, primaryModel, PRIMARY_TIMEOUT_MS),
-            Triple(FALLBACK_MODEL, fallbackModel, FALLBACK_TIMEOUT_MS)
+        val attempts: List<Pair<String, Long>> = listOf(
+            PRIMARY_MODEL to PRIMARY_TIMEOUT_MS,
+            FALLBACK_MODEL_1 to FALLBACK_TIMEOUT_MS,
+            FALLBACK_MODEL_2 to FALLBACK_TIMEOUT_MS
         )
 
         var lastError: Exception? = null
@@ -512,13 +469,16 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
 
         try {
             for ((index, entry) in attempts.withIndex()) {
-                val (modelName, model, timeoutMs) = entry
+                val (modelName, timeoutMs) = entry
                 val accumulated = StringBuilder()
                 try {
-                    val freshChat = model.startChat(history = historySnapshot)
                     withTimeout(timeoutMs) {
-                        freshChat.sendMessageStream(prompt).collect { chunk ->
-                            val piece = chunk.text.orEmpty()
+                        geminiClient.streamGenerateContent(
+                            modelName = modelName,
+                            systemInstruction = systemPrompt,
+                            history = historySnapshot,
+                            prompt = prompt
+                        ).collect { piece ->
                             if (piece.isNotEmpty()) {
                                 accumulated.append(piece)
                                 val snapshot = accumulated.toString()
@@ -555,7 +515,7 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    Log.e(TAG, "Firebase AI error on $modelName (attempt ${index + 1}): ${e.message}", e)
+                    Log.e(TAG, "Gemini direct API error on $modelName (attempt ${index + 1}): ${e.message}", e)
                     if (accumulated.isNotBlank()) {
                         val partial = accumulated.toString().trim()
                         recordTurnInHistory(prompt, partial)
@@ -573,17 +533,22 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
 
             val err = lastError
             val rawMessage = err?.localizedMessage.orEmpty()
-            val isAppCheckError = rawMessage.contains("app check", ignoreCase = true) ||
-                rawMessage.contains("403")
             val errorText = when {
                 err is TimeoutCancellationException -> if (containsBengali(prompt)) {
                     "সার্ভার থেকে উত্তর আসতে দেরি হচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
                 } else {
                     "The AI server took too long to respond. Please try again."
                 }
-                isAppCheckError -> {
-                    val base = rawMessage.ifBlank { "Firebase App Check token is invalid." }
-                    "$base\n\nSideloaded Debug APK on a phone needs a registered Debug Token. Tap \"Fix AI Setup\" below to copy your device token and apply it."
+                err is GeminiHttpException && (err.statusCode == 400 || err.statusCode == 401 || err.statusCode == 403) &&
+                    rawMessage.contains("api key", ignoreCase = true) -> if (containsBengali(prompt)) {
+                    "আপনার GEMINI_API_KEY সঠিক নয় বা মেয়াদ শেষ হয়েছে। সঠিক Key বসিয়ে আবার বিল্ড করুন।"
+                } else {
+                    "Invalid GEMINI_API_KEY. Please verify your key in AI Studio / GitHub Secrets and rebuild."
+                }
+                err is GeminiHttpException && err.statusCode == 429 -> if (containsBengali(prompt)) {
+                    "ফ্রি API লিমিট সাময়িকভাবে পূর্ণ হয়েছে। কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
+                } else {
+                    "Free Gemini API rate limit reached. Please wait a few seconds and try again."
                 }
                 else -> rawMessage.ifBlank {
                     "AI assistant could not respond right now. Please try again."
@@ -621,24 +586,20 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
     }.trim()
 
     private fun recordTurnInHistory(userText: String, modelReply: String) {
-        conversationHistory.add(content("user") { text(userText) })
-        conversationHistory.add(content("model") { text(modelReply) })
+        conversationHistory.add(GeminiTurn(role = "user", text = userText))
+        conversationHistory.add(GeminiTurn(role = "model", text = modelReply))
         while (conversationHistory.size > MAX_HISTORY_ENTRIES) {
             conversationHistory.removeAt(0)
         }
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
-        if (e is RequestTimeoutException || e is QuotaExceededException) {
-            return true
-        }
-        if (e is ServerException) {
-            val message = e.message.orEmpty().lowercase(Locale.US)
-            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
-                return false
-            }
-            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
-                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        if (e is GeminiHttpException) {
+            val code = e.statusCode
+            if (code == 401 || code == 403) return false
+            if (code == 429 || code == 404 || code == 500 || code == 503 || code == 504) return true
+            val msg = e.message.lowercase(Locale.US)
+            return TRANSIENT_SERVER_ERROR_PHRASES.any { it in msg }
         }
         return false
     }
