@@ -6,13 +6,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
@@ -91,10 +91,13 @@ import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
 import com.example.data.network.ResponseParser
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.ui.components.DeveloperProfileDialog
 import com.example.ui.components.EditDisplayNameDialog
 import com.example.ui.components.HistoryReportDialog
 import com.example.ui.components.LiveDateTimeBar
+import com.example.ui.components.SmoothDecelEasing
 import com.example.ui.components.SplashIntroOverlay
 import com.example.ui.components.WelcomeNameOverlay
 import com.example.ui.screens.AiChatScreen
@@ -320,15 +323,20 @@ private fun UniqueDlApp(
                                 startDestination = TopLevelDestination.DOWNLOAD.route,
                                 modifier = Modifier.fillMaxSize(),
                                 enterTransition = {
-                                    fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                                    fadeIn(animationSpec = tween(210, easing = SmoothDecelEasing)) +
+                                        scaleIn(
+                                            initialScale = 0.975f,
+                                            animationSpec = tween(210, easing = SmoothDecelEasing)
+                                        )
                                 },
                                 exitTransition = {
-                                    fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                                    fadeOut(animationSpec = tween(140, easing = SmoothDecelEasing))
                                 }
                             ) {
                                 composable(TopLevelDestination.DOWNLOAD.route) {
                                     MasterDashboardScreen(
                                         uiState = uiState,
+                                        activeSecondsFlow = viewModel.activeSeconds,
                                         userDisplayName = userDisplayName,
                                         onToolClick = navigateToTool,
                                         onQuickDownload = { toolId, link ->
@@ -373,7 +381,8 @@ private fun UniqueDlApp(
                                                 viewModel.recordAiChatInteraction()
                                             }
                                             aiChatViewModel.generateVideoCaptionAction(msgId, style)
-                                        }
+                                        },
+                                        onOpenAiSetup = viewModel::openAiSetupDialog
                                     )
                                 }
 
@@ -398,24 +407,21 @@ private fun UniqueDlApp(
                                     arguments = listOf(navArgument("toolKey") { type = NavType.StringType }),
                                     enterTransition = {
                                         slideInHorizontally(
-                                            initialOffsetX = { fullWidth -> fullWidth / 4 },
-                                            animationSpec = spring(
-                                                dampingRatio = 0.85f,
-                                                stiffness = Spring.StiffnessMediumLow
-                                            )
-                                        ) + fadeIn(animationSpec = tween(180))
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(230, easing = SmoothDecelEasing)
+                                        ) + fadeIn(animationSpec = tween(190, easing = SmoothDecelEasing))
                                     },
                                     exitTransition = {
-                                        fadeOut(animationSpec = tween(120))
+                                        fadeOut(animationSpec = tween(130, easing = SmoothDecelEasing))
                                     },
                                     popEnterTransition = {
-                                        fadeIn(animationSpec = tween(150))
+                                        fadeIn(animationSpec = tween(170, easing = SmoothDecelEasing))
                                     },
                                     popExitTransition = {
                                         slideOutHorizontally(
-                                            targetOffsetX = { fullWidth -> fullWidth / 4 },
-                                            animationSpec = tween(170, easing = FastOutSlowInEasing)
-                                        ) + fadeOut(animationSpec = tween(140))
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(200, easing = SmoothDecelEasing)
+                                        ) + fadeOut(animationSpec = tween(150, easing = SmoothDecelEasing))
                                     }
                                 ) { entry ->
                                     val toolKey = entry.arguments?.getString("toolKey")
@@ -490,6 +496,7 @@ private fun UniqueDlApp(
         visible = uiState.showDeveloperDialog,
         isDarkMode = isDarkMode,
         totalExecutions = uiState.totalExecutions,
+        expandAiSetupInitially = uiState.expandAiSetupInDialog,
         onDismiss = viewModel::closeDeveloperDialog,
         onToggleDarkMode = viewModel::toggleDarkMode,
         onOpenHistoryReport = viewModel::openHistoryReportDialog
@@ -514,6 +521,7 @@ private fun StudioBottomTabBar(
     currentRoute: String?,
     onSelect: (TopLevelDestination) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
@@ -543,7 +551,7 @@ private fun StudioBottomTabBar(
                         } else {
                             Color.Transparent
                         },
-                        animationSpec = tween(200),
+                        animationSpec = tween(200, easing = SmoothDecelEasing),
                         label = "nav_pill_color"
                     )
                     val contentColor by animateColorAsState(
@@ -552,17 +560,22 @@ private fun StudioBottomTabBar(
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
                         },
-                        animationSpec = tween(200),
+                        animationSpec = tween(200, easing = SmoothDecelEasing),
                         label = "nav_icon_tint"
                     )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.08f else 1f,
-                        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+                    val iconScaleState = animateFloatAsState(
+                        targetValue = if (selected) 1.09f else 1f,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
                         label = "nav_icon_scale"
                     )
 
                     Surface(
-                        onClick = { onSelect(dest) },
+                        onClick = {
+                            if (!selected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                            onSelect(dest)
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(54.dp)
@@ -589,8 +602,9 @@ private fun StudioBottomTabBar(
                                         modifier = Modifier
                                             .size(20.dp)
                                             .graphicsLayer {
-                                                scaleX = iconScale
-                                                scaleY = iconScale
+                                                val s = iconScaleState.value
+                                                scaleX = s
+                                                scaleY = s
                                             }
                                     )
                                 }

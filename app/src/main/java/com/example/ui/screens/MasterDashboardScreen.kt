@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -56,13 +55,17 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -102,6 +105,7 @@ private data class LauncherPlatform(
 @Composable
 fun MasterDashboardScreen(
     uiState: MasterUiState,
+    activeSecondsFlow: StateFlow<Long>,
     userDisplayName: String? = null,
     onToolClick: (ApiToolId) -> Unit,
     onQuickDownload: (ApiToolId, String) -> Unit,
@@ -113,6 +117,7 @@ fun MasterDashboardScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val keyboard = LocalSoftwareKeyboardController.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -327,33 +332,51 @@ fun MasterDashboardScreen(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(30.dp),
                         color = BrandEmeraldDeep,
-                        shadowElevation = 6.dp
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(
+                            width = 1.dp,
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = 0.20f),
+                                    BrandAurora.copy(alpha = 0.35f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(heroBrush)
-                        ) {
-                            Canvas(modifier = Modifier.matchParentSize()) {
-                                drawCircle(
-                                    brush = Brush.radialGradient(
+                                .drawWithCache {
+                                    val topRightCenter = Offset(size.width * 0.92f, size.height * 0.08f)
+                                    val topRightRadius = (size.width * 0.52f).coerceAtLeast(1f)
+                                    val topRightBrush = Brush.radialGradient(
                                         colors = listOf(BrandAurora.copy(alpha = 0.25f), Color.Transparent),
-                                        center = Offset(size.width * 0.92f, size.height * 0.08f),
-                                        radius = size.width * 0.52f
-                                    ),
-                                    radius = size.width * 0.52f,
-                                    center = Offset(size.width * 0.92f, size.height * 0.08f)
-                                )
-                                drawCircle(
-                                    brush = Brush.radialGradient(
+                                        center = topRightCenter,
+                                        radius = topRightRadius
+                                    )
+                                    val bottomLeftCenter = Offset(size.width * 0.06f, size.height * 0.94f)
+                                    val bottomLeftRadius = (size.width * 0.36f).coerceAtLeast(1f)
+                                    val bottomLeftBrush = Brush.radialGradient(
                                         colors = listOf(BrandAmberLight.copy(alpha = 0.16f), Color.Transparent),
-                                        center = Offset(size.width * 0.06f, size.height * 0.94f),
-                                        radius = size.width * 0.36f
-                                    ),
-                                    radius = size.width * 0.36f,
-                                    center = Offset(size.width * 0.06f, size.height * 0.94f)
-                                )
-                            }
+                                        center = bottomLeftCenter,
+                                        radius = bottomLeftRadius
+                                    )
+                                    onDrawBehind {
+                                        drawCircle(
+                                            brush = topRightBrush,
+                                            radius = topRightRadius,
+                                            center = topRightCenter
+                                        )
+                                        drawCircle(
+                                            brush = bottomLeftBrush,
+                                            radius = bottomLeftRadius,
+                                            center = bottomLeftCenter
+                                        )
+                                    }
+                                }
+                        ) {
 
                             Column(
                                 modifier = Modifier
@@ -520,7 +543,10 @@ fun MasterDashboardScreen(
                                                 .background(
                                                     Brush.linearGradient(listOf(BrandEmerald, BrandEmeraldDeep))
                                                 )
-                                                .bouncyClickable(onClick = { submitQuickInput() })
+                                                .bouncyClickable(onClick = {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    submitQuickInput()
+                                                })
                                                 .testTag("quick_download_button"),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -645,7 +671,7 @@ fun MasterDashboardScreen(
                             userDisplayName = userDisplayName,
                             totalExecutions = uiState.totalExecutions,
                             aiChatCount = uiState.aiChatCount,
-                            totalActiveSeconds = uiState.totalActiveSeconds,
+                            activeSecondsFlow = activeSecondsFlow,
                             lastActiveAtMillis = uiState.lastActiveAtMillis,
                             toolUsageCounts = uiState.toolUsageCounts,
                             recentRuns = uiState.recentRuns,

@@ -4,7 +4,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -47,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,6 +56,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.RecentRunItem
@@ -81,7 +83,7 @@ fun UserProfileActivityCard(
     userDisplayName: String?,
     totalExecutions: Int,
     aiChatCount: Int,
-    totalActiveSeconds: Long,
+    activeSecondsFlow: StateFlow<Long>,
     lastActiveAtMillis: Long,
     toolUsageCounts: Map<ApiToolId, Int>,
     recentRuns: List<RecentRunItem>,
@@ -125,7 +127,7 @@ fun UserProfileActivityCard(
         if (expandedTimeline) recentRuns.take(15) else recentRuns.take(4)
     }
 
-    val hasAnyActivity = recentRuns.isNotEmpty() || totalExecutions > 0 || aiChatCount > 0 || totalActiveSeconds > 0L
+    val hasAnyActivity = recentRuns.isNotEmpty() || totalExecutions > 0 || aiChatCount > 0 || activeSecondsFlow.value > 0L
 
     SaasCard(
         modifier = modifier
@@ -140,31 +142,32 @@ fun UserProfileActivityCard(
         cornerRadius = 28.dp
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle top-right aurora glow inside the profile header
-            Canvas(
+            // Subtle top-right crimson/platinum glow cached per size (0 per-frame allocations)
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(110.dp)
-            ) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(BrandEmerald.copy(alpha = 0.20f), Color.Transparent),
-                        center = Offset(size.width * 0.90f, size.height * 0.15f),
-                        radius = size.width * 0.48f
-                    ),
-                    radius = size.width * 0.48f,
-                    center = Offset(size.width * 0.90f, size.height * 0.15f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(BrandSilver.copy(alpha = 0.09f), Color.Transparent),
-                        center = Offset(size.width * 0.10f, size.height * 0.25f),
-                        radius = size.width * 0.34f
-                    ),
-                    radius = size.width * 0.34f,
-                    center = Offset(size.width * 0.10f, size.height * 0.25f)
-                )
-            }
+                    .drawWithCache {
+                        val rightCenter = Offset(size.width * 0.90f, size.height * 0.15f)
+                        val rightRadius = (size.width * 0.48f).coerceAtLeast(1f)
+                        val rightBrush = Brush.radialGradient(
+                            colors = listOf(BrandEmerald.copy(alpha = 0.20f), Color.Transparent),
+                            center = rightCenter,
+                            radius = rightRadius
+                        )
+                        val leftCenter = Offset(size.width * 0.10f, size.height * 0.25f)
+                        val leftRadius = (size.width * 0.34f).coerceAtLeast(1f)
+                        val leftBrush = Brush.radialGradient(
+                            colors = listOf(BrandSilver.copy(alpha = 0.09f), Color.Transparent),
+                            center = leftCenter,
+                            radius = leftRadius
+                        )
+                        onDrawBehind {
+                            drawCircle(brush = rightBrush, radius = rightRadius, center = rightCenter)
+                            drawCircle(brush = leftBrush, radius = leftRadius, center = leftCenter)
+                        }
+                    }
+            )
 
             Column(
                 modifier = Modifier
@@ -273,11 +276,8 @@ fun UserProfileActivityCard(
                         accent = BrandAmber,
                         modifier = Modifier.weight(1f)
                     )
-                    ProfileStatTile(
-                        icon = Icons.Rounded.Schedule,
-                        value = formatActiveDuration(totalActiveSeconds),
-                        label = "Time Spent",
-                        accent = BrandSilver,
+                    LiveActiveTimeStatTile(
+                        activeSecondsFlow = activeSecondsFlow,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -656,6 +656,21 @@ fun UserProfileActivityCard(
             }
         )
     }
+}
+
+@Composable
+private fun LiveActiveTimeStatTile(
+    activeSecondsFlow: StateFlow<Long>,
+    modifier: Modifier = Modifier
+) {
+    val activeSeconds by activeSecondsFlow.collectAsStateWithLifecycle()
+    ProfileStatTile(
+        icon = Icons.Rounded.Schedule,
+        value = formatActiveDuration(activeSeconds),
+        label = "Time Spent",
+        accent = BrandSilver,
+        modifier = modifier
+    )
 }
 
 @Composable

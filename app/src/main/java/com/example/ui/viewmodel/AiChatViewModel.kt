@@ -20,13 +20,17 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
+import com.google.firebase.ai.type.QuotaExceededException
+import com.google.firebase.ai.type.RequestTimeoutException
+import com.google.firebase.ai.type.ServerException
 import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,9 +41,25 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 
 private const val TAG = "AiChatViewModel"
-private const val PRIMARY_MODEL = "gemini-3.5-flash-lite"
-private const val FALLBACK_MODEL = "gemini-3.8-flash"
+private const val PRIMARY_MODEL = "gemini-4-hydrogen"
+private const val FALLBACK_MODEL = "gemini-3.5-flash-lite"
+private const val PRIMARY_TIMEOUT_MS = 25_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val MAX_HISTORY_ENTRIES = 20
+
+private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
+private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
+private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
+    "unavailable",
+    "overloaded",
+    "high demand",
+    "resource exhausted",
+    "resource_exhausted",
+    "quota",
+    "rate limit",
+    "too many requests",
+    "deadline exceeded"
+)
 
 class AiChatViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -66,30 +86,25 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    // Ultra-fast high-volume Gemini 3 model avoids peak demand stalls on quick mobile chat
-    private val fastModel: GenerativeModel by lazy {
+    private fun createModel(modelName: String, level: ThinkingLevel): GenerativeModel =
         Firebase.ai.generativeModel(
-            modelName = PRIMARY_MODEL,
+            modelName = modelName,
             systemInstruction = systemPrompt,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.MINIMAL
+                    thinkingLevel = level
                 }
             }
         )
+
+    // Primary flagship efficiency model (LOW avoids HTTP 400 and keeps mobile latency fast)
+    private val primaryModel: GenerativeModel by lazy {
+        createModel(modelName = PRIMARY_MODEL, level = ThinkingLevel.LOW)
     }
 
-    // Frontier-class Gemini 3 Flash fallback if primary model is busy or unavailable
+    // Ultra-fast Flash-Lite fallback on timeouts, 429 quota, or transient 503 overload
     private val fallbackModel: GenerativeModel by lazy {
-        Firebase.ai.generativeModel(
-            modelName = FALLBACK_MODEL,
-            systemInstruction = systemPrompt,
-            generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig {
-                    thinkingLevel = ThinkingLevel.LOW
-                }
-            }
-        )
+        createModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
     }
 
     // Manage conversation history cleanly ourselves instead of reusing a stateful Chat object.
@@ -487,10 +502,9 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         keepMediaOnError: Boolean,
         fallbackTextOnError: String? = null
     ) {
-        val attempts: List<Pair<String, GenerativeModel>> = listOf(
-            PRIMARY_MODEL to fastModel,
-            FALLBACK_MODEL to fallbackModel,
-            PRIMARY_MODEL to fastModel
+        val attempts: List<Triple<String, GenerativeModel, Long>> = listOf(
+            Triple(PRIMARY_MODEL, primaryModel, PRIMARY_TIMEOUT_MS),
+            Triple(FALLBACK_MODEL, fallbackModel, FALLBACK_TIMEOUT_MS)
         )
 
         var lastError: Exception? = null
@@ -498,15 +512,11 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
 
         try {
             for ((index, entry) in attempts.withIndex()) {
-                val (modelName, model) = entry
-                if (index > 0) {
-                    delay(if (index == 1) 400L else 1200L)
-                }
-
+                val (modelName, model, timeoutMs) = entry
                 val accumulated = StringBuilder()
                 try {
                     val freshChat = model.startChat(history = historySnapshot)
-                    withTimeout(45_000L) {
+                    withTimeout(timeoutMs) {
                         freshChat.sendMessageStream(prompt).collect { chunk ->
                             val piece = chunk.text.orEmpty()
                             if (piece.isNotEmpty()) {
@@ -531,7 +541,8 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         Log.w(TAG, "Empty response from $modelName (attempt ${index + 1})")
                     }
                 } catch (e: TimeoutCancellationException) {
-                    Log.w(TAG, "Timed out on $modelName (attempt ${index + 1})", e)
+                    currentCoroutineContext().ensureActive()
+                    Log.w(TAG, "Timed out on $modelName after ${timeoutMs}ms (attempt ${index + 1})", e)
                     if (accumulated.isNotBlank()) {
                         val partial = accumulated.toString().trim()
                         recordTurnInHistory(prompt, partial)
@@ -554,21 +565,29 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
                         return
                     }
                     lastError = e
-                    if (!isRetryableError(e)) {
+                    if (!isTransientAiFailure(e)) {
                         break
                     }
                 }
             }
 
             val err = lastError
-            val errorText = when (err) {
-                is TimeoutCancellationException -> if (containsBengali(prompt)) {
+            val rawMessage = err?.localizedMessage.orEmpty()
+            val isAppCheckError = rawMessage.contains("app check", ignoreCase = true) ||
+                rawMessage.contains("403")
+            val errorText = when {
+                err is TimeoutCancellationException -> if (containsBengali(prompt)) {
                     "সার্ভার থেকে উত্তর আসতে দেরি হচ্ছে। অনুগ্রহ করে আবার চেষ্টা করুন।"
                 } else {
                     "The AI server took too long to respond. Please try again."
                 }
-                else -> err?.localizedMessage
-                    ?: "AI assistant could not respond right now. Please try again."
+                isAppCheckError -> {
+                    val base = rawMessage.ifBlank { "Firebase App Check token is invalid." }
+                    "$base\n\nSideloaded Debug APK on a phone needs a registered Debug Token. Tap \"Fix AI Setup\" below to copy your device token and apply it."
+                }
+                else -> rawMessage.ifBlank {
+                    "AI assistant could not respond right now. Please try again."
+                }
             }
 
             updateAssistantMessage(assistantMsgId) {
@@ -609,19 +628,19 @@ class AiChatViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun isRetryableError(e: Exception): Boolean {
-        val msg = (e.message ?: "").lowercase(Locale.US)
-        return msg.contains("high demand") ||
-            msg.contains("overloaded") ||
-            msg.contains("unavailable") ||
-            msg.contains("503") ||
-            msg.contains("500") ||
-            msg.contains("429") ||
-            msg.contains("quota") ||
-            msg.contains("timeout") ||
-            msg.contains("temporarily") ||
-            msg.contains("not found") ||
-            msg.contains("404")
+    private fun isTransientAiFailure(e: Exception): Boolean {
+        if (e is RequestTimeoutException || e is QuotaExceededException) {
+            return true
+        }
+        if (e is ServerException) {
+            val message = e.message.orEmpty().lowercase(Locale.US)
+            if ("app check" in message || NON_TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message)) {
+                return false
+            }
+            return TRANSIENT_HTTP_STATUS_REGEX.containsMatchIn(message) ||
+                TRANSIENT_SERVER_ERROR_PHRASES.any { phrase -> phrase in message }
+        }
+        return false
     }
 
     private fun updateAssistantMessage(

@@ -117,20 +117,25 @@ fun AiChatScreen(
     onClearChat: () -> Unit,
     onToggleAutoCaption: () -> Unit = {},
     onVideoCaptionAction: (Long, String) -> Unit = { _, _ -> },
+    onOpenAiSetup: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
 
-    LaunchedEffect(
-        uiState.messages.size,
-        uiState.messages.lastOrNull()?.text?.length,
-        uiState.messages.lastOrNull()?.mediaResult != null,
-        isImeVisible
-    ) {
+    LaunchedEffect(uiState.messages.size, isImeVisible) {
         if (uiState.messages.isNotEmpty()) {
             listState.animateScrollToItem(uiState.messages.lastIndex)
+        }
+    }
+
+    LaunchedEffect(
+        uiState.messages.lastOrNull()?.text?.length,
+        uiState.messages.lastOrNull()?.mediaResult != null
+    ) {
+        if (uiState.messages.isNotEmpty()) {
+            listState.scrollToItem(uiState.messages.lastIndex)
         }
     }
 
@@ -276,6 +281,7 @@ fun AiChatScreen(
                                     message = msg,
                                     isBusy = uiState.isBusy,
                                     onRetry = { onRetry(msg.id) },
+                                    onOpenAiSetup = onOpenAiSetup,
                                     onVideoCaptionAction = { style ->
                                         onVideoCaptionAction(msg.id, style)
                                     }
@@ -573,6 +579,7 @@ private fun AssistantMessageBlock(
     message: ChatMessage,
     isBusy: Boolean,
     onRetry: () -> Unit,
+    onOpenAiSetup: () -> Unit,
     onVideoCaptionAction: (String) -> Unit
 ) {
     Row(
@@ -721,28 +728,52 @@ private fun AssistantMessageBlock(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                         }
-                        Surface(
-                            onClick = onRetry,
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        val showFixSetup = message.errorMessage.contains("app check", ignoreCase = true) ||
+                            message.errorMessage.contains("403")
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            Surface(
+                                onClick = onRetry,
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh
                             ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = "Try again",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = "Try again",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                            }
+                            if (showFixSetup) {
+                                Surface(
+                                    onClick = onOpenAiSetup,
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = BrandCobalt.copy(alpha = 0.16f),
+                                    border = BorderStroke(0.8.dp, BrandCobalt.copy(alpha = 0.55f)),
+                                    modifier = Modifier.testTag("chat_fix_ai_setup_button")
+                                ) {
+                                    Text(
+                                        text = "Fix AI Setup",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = BrandCobalt,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                    )
+                                }
                             }
                         }
                     }

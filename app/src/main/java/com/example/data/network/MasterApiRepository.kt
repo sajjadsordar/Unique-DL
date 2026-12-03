@@ -6,14 +6,16 @@ import com.example.data.model.KeyValueInfo
 import com.example.data.model.MediaLink
 import com.example.data.model.MediaType
 import com.example.data.model.ToolResponseResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
@@ -24,6 +26,9 @@ import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -149,8 +154,13 @@ class MasterApiRepository {
             val resultsChannel = Channel<Pair<NamedServerCall, Result<ToolResponseResult>>>(calls.size)
             val jobs = calls.map { serverCall ->
                 launch(Dispatchers.IO) {
-                    val outcome = runCatching { serverCall.execute() }
-                        .getOrElse { Result.failure(it) }
+                    val outcome = try {
+                        serverCall.execute()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        Result.failure(e)
+                    }
                     resultsChannel.trySend(serverCall to outcome)
                 }
             }
@@ -370,7 +380,7 @@ class MasterApiRepository {
             .build()
     }
 
-    private fun fetchGetInsaverGuardToken(): String? {
+    private suspend fun fetchGetInsaverGuardToken(): String? {
         val formBody = FormBody.Builder()
             .add("action", "guard_token")
             .build()
@@ -384,7 +394,7 @@ class MasterApiRepository {
             .post(formBody)
             .build()
 
-        return client.newCall(req).execute().use { resp ->
+        return client.newCall(req).awaitResponse().use { resp ->
             if (!resp.isSuccessful) return@use null
             val raw = resp.body?.string()?.trim().orEmpty()
             if (raw.isBlank()) return@use null
@@ -973,14 +983,35 @@ class MasterApiRepository {
         }
     }
 
-    private fun executeSingleRequest(
+    private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation {
+            runCatching { cancel() }
+        }
+        enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) {
+                    cont.resumeWithException(e)
+                }
+            }
+
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isActive) {
+                    cont.resume(response)
+                } else {
+                    response.close()
+                }
+            }
+        })
+    }
+
+    private suspend fun executeSingleRequest(
         toolId: ApiToolId,
         request: Request,
         trimmedInput: String,
         startTime: Long,
         modeHint: String = "video"
     ): Result<ToolResponseResult> {
-        client.newCall(request).execute().use { response ->
+        client.newCall(request).awaitResponse().use { response ->
             val latencyMs = System.currentTimeMillis() - startTime
             val contentType = response.header("Content-Type").orEmpty().lowercase()
             val finalUrl = response.request.url.toString()

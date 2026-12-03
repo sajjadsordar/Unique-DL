@@ -36,6 +36,7 @@ data class MasterUiState(
     val recentRuns: List<RecentRunItem> = emptyList(),
     val toolUsageCounts: Map<ApiToolId, Int> = emptyMap(),
     val showDeveloperDialog: Boolean = false,
+    val expandAiSetupInDialog: Boolean = false,
     val showEditNameDialog: Boolean = false,
     val showHistoryReportDialog: Boolean = false,
     val isSendingReport: Boolean = false,
@@ -43,7 +44,6 @@ data class MasterUiState(
     val reportSucceeded: Boolean = false,
     val totalExecutions: Int = 0,
     val aiChatCount: Int = 0,
-    val totalActiveSeconds: Long = 0L,
     val lastActiveAtMillis: Long = 0L
 )
 
@@ -62,6 +62,9 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
     private val _uiState = MutableStateFlow(MasterUiState())
     val uiState: StateFlow<MasterUiState> = _uiState.asStateFlow()
 
+    private val _activeSeconds = MutableStateFlow(0L)
+    val activeSeconds: StateFlow<Long> = _activeSeconds.asStateFlow()
+
     private var unsavedActiveSeconds: Long = 0L
 
     init {
@@ -76,13 +79,13 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         }
         viewModelScope.launch {
             preferences.activitySnapshot.collect { snapshot ->
+                _activeSeconds.value = snapshot.totalActiveSeconds + unsavedActiveSeconds
                 _uiState.update { state ->
                     state.copy(
                         recentRuns = snapshot.recentRuns,
                         toolUsageCounts = snapshot.toolUsageCounts,
                         totalExecutions = snapshot.totalExecutions,
                         aiChatCount = snapshot.aiChatCount,
-                        totalActiveSeconds = snapshot.totalActiveSeconds + unsavedActiveSeconds,
                         lastActiveAtMillis = snapshot.lastActiveAtMillis
                     )
                 }
@@ -143,7 +146,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
             userDisplayName = userName,
             recentRuns = state.recentRuns,
             optionalNote = note,
-            totalActiveSeconds = state.totalActiveSeconds,
+            totalActiveSeconds = _activeSeconds.value,
             aiChatCount = state.aiChatCount
         )
     }
@@ -152,6 +155,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
         if (_uiState.value.isSendingReport) return
         val userName = (_displayNameState.value as? DisplayNameState.Saved)?.name
         val state = _uiState.value
+        val activeSecondsSnapshot = _activeSeconds.value
 
         _uiState.update {
             it.copy(
@@ -166,7 +170,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
                 userDisplayName = userName,
                 recentRuns = state.recentRuns,
                 optionalNote = note,
-                totalActiveSeconds = state.totalActiveSeconds,
+                totalActiveSeconds = activeSecondsSnapshot,
                 aiChatCount = state.aiChatCount
             )
             result.fold(
@@ -195,7 +199,7 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun onForegroundSecondTick() {
         unsavedActiveSeconds += 1L
-        _uiState.update { it.copy(totalActiveSeconds = it.totalActiveSeconds + 1L) }
+        _activeSeconds.value += 1L
         if (unsavedActiveSeconds >= 15L) {
             flushActiveTime()
         }
@@ -225,13 +229,13 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearHistory() {
         unsavedActiveSeconds = 0L
+        _activeSeconds.value = 0L
         _uiState.update {
             it.copy(
                 recentRuns = emptyList(),
                 toolUsageCounts = emptyMap(),
                 totalExecutions = 0,
                 aiChatCount = 0,
-                totalActiveSeconds = 0L,
                 lastActiveAtMillis = 0L
             )
         }
@@ -355,11 +359,15 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun openDeveloperDialog() {
-        _uiState.update { it.copy(showDeveloperDialog = true) }
+        _uiState.update { it.copy(showDeveloperDialog = true, expandAiSetupInDialog = false) }
+    }
+
+    fun openAiSetupDialog() {
+        _uiState.update { it.copy(showDeveloperDialog = true, expandAiSetupInDialog = true) }
     }
 
     fun closeDeveloperDialog() {
-        _uiState.update { it.copy(showDeveloperDialog = false) }
+        _uiState.update { it.copy(showDeveloperDialog = false, expandAiSetupInDialog = false) }
     }
 
     fun toggleDarkMode() {

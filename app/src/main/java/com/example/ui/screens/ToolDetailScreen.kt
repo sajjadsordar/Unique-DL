@@ -467,24 +467,40 @@ private fun ModeSegmentPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val bgColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.13f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "mode_pill_bg"
+    )
+    val borderColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant
+        },
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "mode_pill_border"
+    )
+    val contentColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "mode_pill_content"
+    )
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         modifier = modifier
             .height(44.dp)
             .testTag(testTag),
@@ -520,6 +536,20 @@ private fun ServerSelectorStrip(
     selectedServerId: String,
     onSelect: (String) -> Unit
 ) {
+    val uniqueOptions = remember(options) {
+        val distinct = options.distinctBy { it.id }
+        if (distinct.any { it.id == ApiServerCatalog.AUTO_SERVER_ID }) {
+            distinct
+        } else {
+            listOf(
+                ApiServerOption(
+                    id = ApiServerCatalog.AUTO_SERVER_ID,
+                    label = "Auto (Fastest)",
+                    shortName = "Auto"
+                )
+            ) + distinct
+        }
+    }
     val isAuto = selectedServerId == ApiServerCatalog.AUTO_SERVER_ID
     Column(
         modifier = Modifier
@@ -560,19 +590,11 @@ private fun ServerSelectorStrip(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            item(key = ApiServerCatalog.AUTO_SERVER_ID) {
-                ServerChoiceChip(
-                    label = "Auto (Fastest)",
-                    icon = Icons.Rounded.Bolt,
-                    selected = isAuto,
-                    testTag = "server_chip_auto",
-                    onClick = { onSelect(ApiServerCatalog.AUTO_SERVER_ID) }
-                )
-            }
-            items(options, key = { it.id }) { option ->
+            items(uniqueOptions, key = { it.id }) { option ->
+                val isAutoOption = option.id == ApiServerCatalog.AUTO_SERVER_ID
                 ServerChoiceChip(
                     label = option.label,
-                    icon = null,
+                    icon = if (isAutoOption) Icons.Rounded.Bolt else null,
                     selected = selectedServerId == option.id,
                     testTag = "server_chip_${option.id}",
                     onClick = { onSelect(option.id) }
@@ -590,24 +612,40 @@ private fun ServerChoiceChip(
     testTag: String,
     onClick: () -> Unit
 ) {
-    val bgColor = if (selected) {
-        UdlRed.copy(alpha = 0.14f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val borderColor = if (selected) {
-        UdlRed.copy(alpha = 0.65f)
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-    }
-    val contentColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val bgColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) {
+            UdlRed.copy(alpha = 0.14f)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "server_chip_bg"
+    )
+    val borderColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) {
+            UdlRed.copy(alpha = 0.65f)
+        } else {
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+        },
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "server_chip_border"
+    )
+    val contentColor by androidx.compose.animation.animateColorAsState(
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = androidx.compose.animation.core.tween(180),
+        label = "server_chip_content"
+    )
 
     Surface(
-        onClick = onClick,
+        onClick = {
+            haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+            onClick()
+        },
         shape = RoundedCornerShape(11.dp),
         color = bgColor,
         border = BorderStroke(1.dp, borderColor),
