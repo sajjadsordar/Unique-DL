@@ -145,6 +145,72 @@ object MediaSaver {
         }
     }
 
+    /**
+     * Saves an exported audio file directly into the phone's Downloads/UniqueDL folder
+     * via zero-permission MediaStore.Downloads (API 29+) or MediaStore.Audio (API 24-28).
+     */
+    suspend fun saveAudioFileToDownloads(
+        context: Context,
+        sourceFile: java.io.File,
+        displayName: String,
+        mimeType: String
+    ): Uri? = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val collectionUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/UniqueDL")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+
+        val uri = runCatching { resolver.insert(collectionUri, values) }.getOrNull()
+            ?: return@withContext null
+
+        val copied = runCatching {
+            resolver.openOutputStream(uri)?.use { out ->
+                sourceFile.inputStream().use { input ->
+                    input.copyTo(out, bufferSize = 16 * 1024)
+                }
+                out.flush()
+                true
+            } ?: false
+        }.getOrDefault(false)
+
+        if (copied) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                runCatching { resolver.update(uri, doneValues, null, null) }
+            }
+            uri
+        } else {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
+    fun shareAudioUri(context: Context, uri: Uri, mimeType: String) {
+        runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Cleaned Audio"))
+        }.onFailure {
+            Toast.makeText(context, "Unable to share audio file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun shareText(context: Context, title: String, content: String) {
         runCatching {
             val intent = Intent(Intent.ACTION_SEND).apply {

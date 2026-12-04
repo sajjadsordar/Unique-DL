@@ -102,6 +102,7 @@ import com.example.ui.components.SmoothDecelEasing
 import com.example.ui.components.SplashIntroOverlay
 import com.example.ui.components.WelcomeNameOverlay
 import com.example.ui.screens.AiChatScreen
+import com.example.ui.screens.AudioGapCutterScreen
 import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NewsCardStudioScreen
 import com.example.ui.screens.NumberLookupHubScreen
@@ -109,6 +110,7 @@ import com.example.ui.screens.ToolDetailScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.SRMasterKitTheme
 import com.example.ui.viewmodel.AiChatViewModel
+import com.example.ui.viewmodel.AudioGapCutterViewModel
 import com.example.ui.viewmodel.DisplayNameState
 import com.example.ui.viewmodel.MasterViewModel
 import com.example.ui.viewmodel.NewsCardViewModel
@@ -127,6 +129,7 @@ class MainActivity : ComponentActivity() {
             val viewModel: MasterViewModel = viewModel()
             val aiChatViewModel: AiChatViewModel = viewModel()
             val newsCardViewModel: NewsCardViewModel = viewModel()
+            val audioGapCutterViewModel: AudioGapCutterViewModel = viewModel()
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
             SRMasterKitTheme(darkTheme = isDarkMode) {
@@ -134,6 +137,7 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     aiChatViewModel = aiChatViewModel,
                     newsCardViewModel = newsCardViewModel,
+                    audioGapCutterViewModel = audioGapCutterViewModel,
                     pendingSharedText = pendingSharedText,
                     onConsumeSharedText = { pendingSharedText = null }
                 )
@@ -168,12 +172,14 @@ private enum class TopLevelDestination(
 
 private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
 private const val ROUTE_NEWS_CARD_STUDIO = "news_card_studio"
+private const val ROUTE_AUDIO_GAP_CUTTER = "audio_gap_cutter"
 
 @Composable
 private fun UniqueDlApp(
     viewModel: MasterViewModel,
     aiChatViewModel: AiChatViewModel,
     newsCardViewModel: NewsCardViewModel,
+    audioGapCutterViewModel: AudioGapCutterViewModel,
     pendingSharedText: String? = null,
     onConsumeSharedText: () -> Unit = {}
 ) {
@@ -182,6 +188,7 @@ private fun UniqueDlApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val chatUiState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
     val newsCardUiState by newsCardViewModel.uiState.collectAsStateWithLifecycle()
+    val audioCutterUiState by audioGapCutterViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(pendingSharedText.isNullOrBlank()) }
@@ -365,6 +372,11 @@ private fun UniqueDlApp(
                                                 launchSingleTop = true
                                             }
                                         },
+                                        onOpenAudioGapCutter = {
+                                            navController.navigate(ROUTE_AUDIO_GAP_CUTTER) {
+                                                launchSingleTop = true
+                                            }
+                                        },
                                         onEditName = viewModel::openEditNameDialog,
                                         onShareHistory = viewModel::openHistoryReportDialog,
                                         onClearHistory = viewModel::clearHistory
@@ -521,6 +533,45 @@ private fun UniqueDlApp(
                                                 MediaSaver.shareImageUri(context, uri, caption)
                                             }
                                         }
+                                    )
+                                }
+
+                                composable(
+                                    route = ROUTE_AUDIO_GAP_CUTTER,
+                                    enterTransition = {
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(230, easing = SmoothDecelEasing)
+                                        ) + fadeIn(animationSpec = tween(190, easing = SmoothDecelEasing))
+                                    },
+                                    exitTransition = {
+                                        fadeOut(animationSpec = tween(130, easing = SmoothDecelEasing))
+                                    },
+                                    popEnterTransition = {
+                                        fadeIn(animationSpec = tween(170, easing = SmoothDecelEasing))
+                                    },
+                                    popExitTransition = {
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(200, easing = SmoothDecelEasing)
+                                        ) + fadeOut(animationSpec = tween(150, easing = SmoothDecelEasing))
+                                    }
+                                ) {
+                                    AudioGapCutterScreen(
+                                        uiState = audioCutterUiState,
+                                        onBack = { navController.popBackStack() },
+                                        onPickAudioUri = audioGapCutterViewModel::loadAudioFile,
+                                        onApplyPreset = audioGapCutterViewModel::applyPreset,
+                                        onThresholdChange = audioGapCutterViewModel::updateThresholdDb,
+                                        onMinGapChange = audioGapCutterViewModel::updateMinGapMs,
+                                        onPaddingChange = audioGapCutterViewModel::updatePaddingMs,
+                                        onExportNameChange = audioGapCutterViewModel::updateExportBaseName,
+                                        onSelectFormat = audioGapCutterViewModel::selectExportFormat,
+                                        onPreviewModeChange = audioGapCutterViewModel::setPreviewMode,
+                                        onTogglePlayback = audioGapCutterViewModel::togglePlayback,
+                                        onSeekPlayback = audioGapCutterViewModel::seekPlayback,
+                                        onStopPlayback = audioGapCutterViewModel::stopPlayback,
+                                        onExportAudio = audioGapCutterViewModel::exportCleanedAudio
                                     )
                                 }
                             }
