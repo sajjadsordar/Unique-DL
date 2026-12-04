@@ -2,10 +2,17 @@ package com.example.util
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.widget.Toast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 object MediaSaver {
 
@@ -76,6 +83,66 @@ object MediaSaver {
      */
     fun downloadViaChrome(context: Context, url: String) {
         openInChrome(context, url)
+    }
+
+    /**
+     * Saves a rendered News Card bitmap as a lossless PNG into Pictures/UniqueDL via MediaStore
+     * without requiring broad legacy storage permissions.
+     */
+    suspend fun saveBitmapToGallery(
+        context: Context,
+        bitmap: Bitmap,
+        filenamePrefix: String = "JodiSottiHoto"
+    ): Uri? = withContext(Dispatchers.IO) {
+        val fileName = "${filenamePrefix}_${System.currentTimeMillis()}.png"
+        val resolver = context.contentResolver
+        val contentValues = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/UniqueDL")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+        }
+
+        val uri = runCatching {
+            resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues)
+        }.getOrNull() ?: return@withContext null
+
+        val saved = runCatching {
+            resolver.openOutputStream(uri)?.use { stream ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
+            } ?: false
+        }.getOrDefault(false)
+
+        if (saved) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                runCatching { resolver.update(uri, doneValues, null, null) }
+            }
+            uri
+        } else {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
+    fun shareImageUri(context: Context, uri: Uri, caption: String = "") {
+        runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (caption.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share News Card"))
+        }.onFailure {
+            Toast.makeText(context, "Unable to open share sheet", Toast.LENGTH_SHORT).show()
+        }
     }
 
     fun shareText(context: Context, title: String, content: String) {

@@ -1,5 +1,8 @@
 package com.example.data.network
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.Base64
 import com.example.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -8,6 +11,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -27,27 +31,57 @@ data class GeminiTurn(
     val text: String
 )
 
+data class NewsCardCopy(
+    val headline: String,
+    val subtext: String,
+    val categoryTag: String,
+    val highlightWord: String,
+    val imagePrompt: String,
+    val suggestedLayoutIndex: Int
+)
+
 class GeminiHttpException(
     val statusCode: Int,
     override val message: String
 ) : IOException(message)
 
 /**
- * Direct Gemini REST API streaming client using BuildConfig.GEMINI_API_KEY
- * via Server-Sent Events (SSE) — works on any sideloaded Android device without Firebase App Check.
+ * Direct Gemini REST API client using BuildConfig.GEMINI_API_KEY
+ * for SSE chat streaming, structured Bengali News Card copywriting, and faceless cartoon illustration generation.
  */
 class GeminiDirectClient {
 
     private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .writeTimeout(20, TimeUnit.SECONDS)
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(90, TimeUnit.SECONDS)
+        .writeTimeout(25, TimeUnit.SECONDS)
         .build()
 
     companion object {
         private const val BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
         private const val PLACEHOLDER_KEY = "YOUR_GEMINI_API_KEY"
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
+
+        private val TEXT_MODELS: List<Pair<String, String?>> = listOf(
+            "gemini-3.8-flash" to "LOW",
+            "gemini-4-hydrogen" to "LOW",
+            "gemini-3.5-flash-lite" to "MINIMAL"
+        )
+
+        private val IMAGE_MODELS = listOf(
+            "gemini-nano-banana-2.1",
+            "gemini-3-pro-image"
+        )
+
+        private const val ISLAMIC_SCENIC_PHOTO_GUARD =
+            "Visual rules: Ultra-high-resolution, serene, realistic scenic photography and architectural aesthetic background " +
+                "suitable for a premium Islamic Bengali postcard. " +
+                "Focus purely on peaceful landscapes, mosque domes and minarets, glowing brass Islamic lanterns (fanous), " +
+                "crescent moon and starry night sky, misty mountain sunrise, tranquil ocean horizon, golden desert dunes, " +
+                "or sunlit marble arches with soft volumetric light and bokeh. " +
+                "STRICTLY NO cartoons, NO illustrations, NO humans, NO people, NO silhouettes of people, NO hands, " +
+                "NO faces, NO animals or living creatures whatsoever. " +
+                "ABSOLUTELY ZERO text, Arabic/Bengali/English letters, numbers, captions, or watermarks inside the image."
     }
 
     fun hasValidApiKey(): Boolean {
@@ -168,6 +202,343 @@ class GeminiDirectClient {
         }
     }.flowOn(Dispatchers.IO)
 
+    /**
+     * Generates structured Bengali Islamic Postcard copy + scenic photo background prompt
+     * tailored for the "Jodi Sotti Hoto – যদি সত্যি হতো" page.
+     */
+    suspend fun generateNewsCardCopy(
+        userInput: String,
+        isTopicMode: Boolean
+    ): NewsCardCopy = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (!hasValidApiKey()) {
+            throw GeminiHttpException(
+                statusCode = 401,
+                message = "GEMINI_API_KEY সেট করা নেই। AI Studio Secrets-এ API key যোগ করুন।"
+            )
+        }
+
+        val systemInstruction = """
+            You are a senior Bengali Islamic editorial designer and writer for the page "Jodi Sotti Hoto – যদি সত্যি হতো".
+            The page creates deeply moving, serene, high-craft Bengali Islamic postcards—reminders about faith (ইমান), patience (সবর), gratitude (শুকরিয়া), prayer (নামাজ/দোয়া), trust in Allah (তাওয়াক্কুল), kindness, akhirah, and heartfelt spiritual reflections.
+
+            Respond ONLY with a valid JSON object matching this exact schema (no markdown fences, no commentary):
+            {
+              "headline": "Heartfelt, dignified, crisp Bengali headline or Islamic reminder (35 to 105 chars)",
+              "subtext": "1 to 2 serene Bengali lines adding reflection, dua, or spiritual depth (45 to 145 chars)",
+              "categoryTag": "Short 1-2 word Bengali Islamic tag like ইসলামিক বাণী, সবর ও তাওয়াক্কুল, ইমান, দোয়া, জুমআ মুবারক, জীবন ও আখিরাত, শুকরিয়া, যদি সত্যি হতো",
+              "highlightWord": "1 or 2 impactful Bengali words verbatim from headline to accent in gold/emerald",
+              "imagePrompt": "Rich English photography description for a serene, realistic scenic or Islamic architectural background photo (such as glowing mosque domes at Fajr dawn, brass lantern with warm bokeh, misty mountain sunrise, starry desert night with crescent moon, tranquil ocean dusk, sunlit marble arches). STRICTLY NO cartoons, NO humans, NO people, NO faces, NO animals, ZERO text inside the image.",
+              "suggestedLayoutIndex": 0
+            }
+
+            Rules:
+            - suggestedLayoutIndex must be an integer 0 to 7.
+            - In EXACT_TEXT mode: preserve the user's exact Bengali wording cleanly in headline (and subtext if multi-sentence) without altering their message, while choosing a fitting Bengali categoryTag, verbatim highlightWord, and serene scenic photo imagePrompt.
+            - In TOPIC mode: write a deeply touching, authentic, respectful Bengali Islamic postcard message on that topic. Never invent fabricated Hadith references; keep reflections authentic and dignified.
+            - Never include English words in headline/subtext unless the user wrote them.
+        """.trimIndent()
+
+        val prompt = if (isTopicMode) {
+            "MODE: TOPIC\nUser Topic: $userInput\nCreate a serene, heartfelt Bengali Islamic postcard in 'Jodi Sotti Hoto – যদি সত্যি হতো' style."
+        } else {
+            "MODE: EXACT_TEXT\nUser Bengali Text: $userInput\nKeep the user's exact Bengali text cleanly formatted as headline (and subtext if needed), pick a verbatim highlightWord from the headline, and write a serene human-free Islamic scenic photo imagePrompt."
+        }
+
+        val modelsToTry = TEXT_MODELS.toMutableList()
+        var lastError: Throwable? = null
+        var discoveredAdded = false
+
+        var idx = 0
+        while (idx < modelsToTry.size) {
+            val (modelName, thinkingLevel) = modelsToTry[idx]
+            idx++
+            try {
+                val rawJsonText = executeJsonGenerateContent(
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    systemInstruction = systemInstruction,
+                    prompt = prompt,
+                    thinkingLevel = thinkingLevel
+                )
+                return@withContext parseNewsCardCopy(rawJsonText, userInput, isTopicMode)
+            } catch (e: GeminiHttpException) {
+                lastError = e
+                if (e.statusCode == 400 && thinkingLevel != null) {
+                    try {
+                        val rawJsonText = executeJsonGenerateContent(
+                            apiKey = apiKey,
+                            modelName = modelName,
+                            systemInstruction = systemInstruction,
+                            prompt = prompt,
+                            thinkingLevel = null
+                        )
+                        return@withContext parseNewsCardCopy(rawJsonText, userInput, isTopicMode)
+                    } catch (retryErr: Throwable) {
+                        lastError = retryErr
+                    }
+                }
+                if (e.statusCode == 404 && !discoveredAdded) {
+                    discoveredAdded = true
+                    val discovered = discoverFallbackFlashModel()
+                    if (!discovered.isNullOrBlank() && modelsToTry.none { it.first == discovered }) {
+                        modelsToTry.add(discovered to null)
+                    }
+                }
+                if (e.statusCode == 401 || e.statusCode == 403) {
+                    throw e
+                }
+            } catch (e: Throwable) {
+                lastError = e
+            }
+        }
+
+        throw lastError ?: IOException("ইসলামিক পোস্টকার্ড টেক্সট তৈরি করা যায়নি।")
+    }
+
+    private suspend fun executeJsonGenerateContent(
+        apiKey: String,
+        modelName: String,
+        systemInstruction: String,
+        prompt: String,
+        thinkingLevel: String?
+    ): String {
+        val generationConfigObj = JSONObject().apply {
+            put("temperature", 0.72)
+            put("maxOutputTokens", 1200)
+            put("responseMimeType", "application/json")
+            if (!thinkingLevel.isNullOrBlank()) {
+                put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
+            }
+        }
+
+        val payload = JSONObject().apply {
+            put(
+                "system_instruction",
+                JSONObject().put(
+                    "parts",
+                    JSONArray().put(JSONObject().put("text", systemInstruction))
+                )
+            )
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                    }
+                )
+            )
+            put("generationConfig", generationConfigObj)
+        }
+
+        val cleanModel = modelName.removePrefix("models/")
+        val request = Request.Builder()
+            .url("$BASE_URL/$cleanModel:generateContent")
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header("x-goog-api-key", apiKey)
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        client.newCall(request).awaitResponse().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw GeminiHttpException(response.code, extractApiErrorMessage(rawBody, response.code))
+            }
+            val text = extractTextFromChunk(rawBody).orEmpty().trim()
+            if (text.isBlank()) {
+                throw IOException("Empty response from Gemini model $cleanModel.")
+            }
+            return text
+        }
+    }
+
+    private fun parseNewsCardCopy(
+        rawText: String,
+        originalInput: String,
+        isTopicMode: Boolean
+    ): NewsCardCopy {
+        val cleaned = rawText
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val jsonStart = cleaned.indexOf('{')
+        val jsonEnd = cleaned.lastIndexOf('}')
+        val slice = if (jsonStart >= 0 && jsonEnd > jsonStart) {
+            cleaned.substring(jsonStart, jsonEnd + 1)
+        } else {
+            cleaned
+        }
+
+        val obj = runCatching { JSONObject(slice) }.getOrNull()
+        val fallbackHeadline = originalInput.trim().take(130).ifBlank { "আল্লাহর উপর ভরসা রাখুন..." }
+
+        val headline = obj?.optString("headline", "").orEmpty().trim()
+            .ifBlank { fallbackHeadline }
+        val subtext = obj?.optString("subtext", "").orEmpty().trim()
+        val categoryTag = obj?.optString("categoryTag", "").orEmpty().trim()
+            .ifBlank { if (isTopicMode) "ইসলামিক বাণী" else "যদি সত্যি হতো" }
+        val highlightWord = obj?.optString("highlightWord", "").orEmpty().trim()
+        val rawPrompt = obj?.optString("imagePrompt", "").orEmpty().trim()
+            .ifBlank {
+                "Serene golden-hour scenic photography of distant mosque domes silhouetted against a glowing twilight sky with soft clouds and delicate crescent moon."
+            }
+        val layoutIndex = (obj?.optInt("suggestedLayoutIndex", 0) ?: 0).coerceIn(0, 7)
+
+        return NewsCardCopy(
+            headline = headline,
+            subtext = subtext,
+            categoryTag = categoryTag,
+            highlightWord = highlightWord,
+            imagePrompt = "$rawPrompt $ISLAMIC_SCENIC_PHOTO_GUARD",
+            suggestedLayoutIndex = layoutIndex
+        )
+    }
+
+    /**
+     * Generates a serene, realistic scenic/Islamic architectural background photo
+     * (strictly zero cartoons, zero humans, zero animals, zero text).
+     */
+    suspend fun generateIslamicScenicBitmap(
+        imagePrompt: String,
+        colorMoodHint: String = ""
+    ): Result<Bitmap> = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (!hasValidApiKey()) {
+            return@withContext Result.failure(
+                GeminiHttpException(401, "GEMINI_API_KEY missing.")
+            )
+        }
+
+        val enforcedPrompt = buildString {
+            append(imagePrompt.trim())
+            if (colorMoodHint.isNotBlank()) {
+                append(" Color harmony and lighting mood: ")
+                append(colorMoodHint.trim())
+                append('.')
+            }
+            if (!imagePrompt.contains("STRICTLY NO cartoons", ignoreCase = true)) {
+                append(' ')
+                append(ISLAMIC_SCENIC_PHOTO_GUARD)
+            }
+        }
+
+        val modelsToTry = IMAGE_MODELS.toMutableList()
+        var discoveredAdded = false
+        var lastError: Throwable? = null
+
+        var i = 0
+        while (i < modelsToTry.size) {
+            val model = modelsToTry[i]
+            i++
+            val modalityVariants = listOf(
+                listOf("TEXT", "IMAGE"),
+                listOf("IMAGE")
+            )
+            var modelUnavailable = false
+            for (modalities in modalityVariants) {
+                try {
+                    val bitmap = requestImageBitmap(apiKey, model, enforcedPrompt, modalities)
+                    if (bitmap != null) {
+                        return@withContext Result.success(bitmap)
+                    }
+                } catch (e: GeminiHttpException) {
+                    lastError = e
+                    if (e.statusCode == 404) {
+                        modelUnavailable = true
+                        break
+                    }
+                    if (e.statusCode == 401 || e.statusCode == 403 || e.statusCode == 429) {
+                        break
+                    }
+                } catch (e: Throwable) {
+                    lastError = e
+                    break
+                }
+            }
+
+            if (modelUnavailable && !discoveredAdded) {
+                discoveredAdded = true
+                val discovered = discoverFallbackImageModel()
+                if (!discovered.isNullOrBlank() && modelsToTry.none { it == discovered }) {
+                    modelsToTry.add(discovered)
+                }
+            }
+        }
+
+        Result.failure(lastError ?: IOException("Image generation unavailable for current API quota."))
+    }
+
+    private suspend fun requestImageBitmap(
+        apiKey: String,
+        modelName: String,
+        prompt: String,
+        modalities: List<String>
+    ): Bitmap? {
+        val modalitiesArray = JSONArray().apply {
+            modalities.forEach { put(it) }
+        }
+        val payload = JSONObject().apply {
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("parts", JSONArray().put(JSONObject().put("text", prompt)))
+                    }
+                )
+            )
+            put(
+                "generationConfig",
+                JSONObject().apply {
+                    put("responseModalities", modalitiesArray)
+                }
+            )
+        }
+
+        val cleanModel = modelName.removePrefix("models/")
+        val request = Request.Builder()
+            .url("$BASE_URL/$cleanModel:generateContent")
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json")
+            .header("x-goog-api-key", apiKey)
+            .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        client.newCall(request).awaitResponse().use { response ->
+            val rawBody = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                throw GeminiHttpException(response.code, extractApiErrorMessage(rawBody, response.code))
+            }
+            return extractBitmapFromResponse(rawBody)
+        }
+    }
+
+    private fun extractBitmapFromResponse(rawJson: String): Bitmap? {
+        val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+        val candidates = root.optJSONArray("candidates") ?: return null
+        for (c in 0 until candidates.length()) {
+            val content = candidates.optJSONObject(c)?.optJSONObject("content") ?: continue
+            val parts = content.optJSONArray("parts") ?: continue
+            for (p in 0 until parts.length()) {
+                val part = parts.optJSONObject(p) ?: continue
+                val inlineData = part.optJSONObject("inlineData")
+                    ?: part.optJSONObject("inline_data")
+                    ?: continue
+                val base64 = inlineData.optString("data", "").trim()
+                if (base64.isNotEmpty()) {
+                    val bytes = runCatching { Base64.decode(base64, Base64.DEFAULT) }.getOrNull()
+                        ?: continue
+                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bmp != null) return bmp
+                }
+            }
+        }
+        return null
+    }
+
     private fun extractTextFromChunk(jsonChunk: String): String? {
         val root = runCatching { JSONObject(jsonChunk) }.getOrNull() ?: return null
         val candidates = root.optJSONArray("candidates") ?: return null
@@ -198,7 +569,7 @@ class GeminiDirectClient {
         }
     }
 
-    suspend fun discoverFallbackFlashModel(): String? = kotlinx.coroutines.withContext(Dispatchers.IO) {
+    suspend fun discoverFallbackFlashModel(): String? = withContext(Dispatchers.IO) {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
         if (!hasValidApiKey()) return@withContext null
         val req = Request.Builder()
@@ -227,6 +598,7 @@ class GeminiDirectClient {
                     if (supportsGen && name.startsWith("gemini-", ignoreCase = true) &&
                         !name.contains("embedding", ignoreCase = true) &&
                         !name.contains("image", ignoreCase = true) &&
+                        !name.contains("banana", ignoreCase = true) &&
                         !name.contains("tts", ignoreCase = true)
                     ) {
                         candidates.add(name)
@@ -234,6 +606,47 @@ class GeminiDirectClient {
                 }
                 candidates.firstOrNull { it.contains("flash", ignoreCase = true) && !it.contains("lite", ignoreCase = true) }
                     ?: candidates.firstOrNull { it.contains("flash", ignoreCase = true) }
+                    ?: candidates.firstOrNull()
+            }
+        }.getOrNull()
+    }
+
+    suspend fun discoverFallbackImageModel(): String? = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (!hasValidApiKey()) return@withContext null
+        val req = Request.Builder()
+            .url(BASE_URL)
+            .header("Accept", "application/json")
+            .header("x-goog-api-key", apiKey)
+            .get()
+            .build()
+        runCatching {
+            client.newCall(req).awaitResponse().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                val models = JSONObject(body).optJSONArray("models") ?: return@use null
+                val candidates = mutableListOf<String>()
+                for (i in 0 until models.length()) {
+                    val item = models.optJSONObject(i) ?: continue
+                    val name = item.optString("name", "").removePrefix("models/")
+                    val methods = item.optJSONArray("supportedGenerationMethods") ?: continue
+                    var supportsGen = false
+                    for (m in 0 until methods.length()) {
+                        if (methods.optString(m) == "generateContent") {
+                            supportsGen = true
+                            break
+                        }
+                    }
+                    if (supportsGen && (
+                            name.contains("banana", ignoreCase = true) ||
+                                name.contains("image", ignoreCase = true)
+                            )
+                    ) {
+                        candidates.add(name)
+                    }
+                }
+                candidates.firstOrNull { it.contains("banana", ignoreCase = true) }
+                    ?: candidates.firstOrNull { it.contains("pro-image", ignoreCase = true) }
                     ?: candidates.firstOrNull()
             }
         }.getOrNull()

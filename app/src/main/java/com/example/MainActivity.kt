@@ -91,6 +91,7 @@ import com.example.data.model.ApiToolCatalog
 import com.example.data.model.ApiToolId
 import com.example.data.model.ToolExecutionState
 import com.example.data.network.ResponseParser
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.ui.components.DeveloperProfileDialog
@@ -102,6 +103,7 @@ import com.example.ui.components.SplashIntroOverlay
 import com.example.ui.components.WelcomeNameOverlay
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.MasterDashboardScreen
+import com.example.ui.screens.NewsCardStudioScreen
 import com.example.ui.screens.NumberLookupHubScreen
 import com.example.ui.screens.ToolDetailScreen
 import com.example.ui.screens.YouTubeHubScreen
@@ -109,6 +111,8 @@ import com.example.ui.theme.SRMasterKitTheme
 import com.example.ui.viewmodel.AiChatViewModel
 import com.example.ui.viewmodel.DisplayNameState
 import com.example.ui.viewmodel.MasterViewModel
+import com.example.ui.viewmodel.NewsCardViewModel
+import com.example.util.MediaSaver
 
 class MainActivity : ComponentActivity() {
     private var pendingSharedText by mutableStateOf<String?>(null)
@@ -122,12 +126,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: MasterViewModel = viewModel()
             val aiChatViewModel: AiChatViewModel = viewModel()
+            val newsCardViewModel: NewsCardViewModel = viewModel()
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
             SRMasterKitTheme(darkTheme = isDarkMode) {
                 UniqueDlApp(
                     viewModel = viewModel,
                     aiChatViewModel = aiChatViewModel,
+                    newsCardViewModel = newsCardViewModel,
                     pendingSharedText = pendingSharedText,
                     onConsumeSharedText = { pendingSharedText = null }
                 )
@@ -161,17 +167,21 @@ private enum class TopLevelDestination(
 }
 
 private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
+private const val ROUTE_NEWS_CARD_STUDIO = "news_card_studio"
 
 @Composable
 private fun UniqueDlApp(
     viewModel: MasterViewModel,
     aiChatViewModel: AiChatViewModel,
+    newsCardViewModel: NewsCardViewModel,
     pendingSharedText: String? = null,
     onConsumeSharedText: () -> Unit = {}
 ) {
+    val context = LocalContext.current
     val navController = rememberNavController()
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val chatUiState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
+    val newsCardUiState by newsCardViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(pendingSharedText.isNullOrBlank()) }
@@ -350,6 +360,11 @@ private fun UniqueDlApp(
                                         onOpenNumberTab = {
                                             navigateTopLevel(TopLevelDestination.NUMBER_INFO)
                                         },
+                                        onOpenNewsCardStudio = {
+                                            navController.navigate(ROUTE_NEWS_CARD_STUDIO) {
+                                                launchSingleTop = true
+                                            }
+                                        },
                                         onEditName = viewModel::openEditNameDialog,
                                         onShareHistory = viewModel::openHistoryReportDialog,
                                         onClearHistory = viewModel::clearHistory
@@ -457,6 +472,56 @@ private fun UniqueDlApp(
                                             }
                                         )
                                     }
+                                }
+
+                                composable(
+                                    route = ROUTE_NEWS_CARD_STUDIO,
+                                    enterTransition = {
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(230, easing = SmoothDecelEasing)
+                                        ) + fadeIn(animationSpec = tween(190, easing = SmoothDecelEasing))
+                                    },
+                                    exitTransition = {
+                                        fadeOut(animationSpec = tween(130, easing = SmoothDecelEasing))
+                                    },
+                                    popEnterTransition = {
+                                        fadeIn(animationSpec = tween(170, easing = SmoothDecelEasing))
+                                    },
+                                    popExitTransition = {
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(200, easing = SmoothDecelEasing)
+                                        ) + fadeOut(animationSpec = tween(150, easing = SmoothDecelEasing))
+                                    }
+                                ) {
+                                    NewsCardStudioScreen(
+                                        uiState = newsCardUiState,
+                                        onBack = { navController.popBackStack() },
+                                        onInputChange = newsCardViewModel::updateInputText,
+                                        onTopicModeChange = newsCardViewModel::setTopicMode,
+                                        onToggleAutoMix = newsCardViewModel::toggleAutoMixStyle,
+                                        onSelectLayout = newsCardViewModel::selectLayout,
+                                        onSelectTheme = newsCardViewModel::selectTheme,
+                                        onSelectFont = newsCardViewModel::selectFont,
+                                        onSelectVisualMode = newsCardViewModel::selectVisualMode,
+                                        onSelectAspectRatio = newsCardViewModel::selectAspectRatio,
+                                        onShuffleDesign = newsCardViewModel::shuffleDesignInstantly,
+                                        onCycleScene = newsCardViewModel::cycleScenicBackdrop,
+                                        onGenerate = newsCardViewModel::generateNewsCard,
+                                        onRegeneratePhoto = newsCardViewModel::regeneratePhotoOnly,
+                                        onHeadlineChange = newsCardViewModel::updateHeadline,
+                                        onSubtextChange = newsCardViewModel::updateSubtext,
+                                        onCategoryTagChange = newsCardViewModel::updateCategoryTag,
+                                        onHighlightWordChange = newsCardViewModel::updateHighlightWord,
+                                        onBrandNameChange = newsCardViewModel::updateBrandName,
+                                        onSaveToGallery = { newsCardViewModel.saveCardToGallery() },
+                                        onShareCard = {
+                                            newsCardViewModel.saveAndShareCard { uri, caption ->
+                                                MediaSaver.shareImageUri(context, uri, caption)
+                                            }
+                                        }
+                                    )
                                 }
                             }
                         }

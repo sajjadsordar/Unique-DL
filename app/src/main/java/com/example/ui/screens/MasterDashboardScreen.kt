@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -111,6 +112,7 @@ fun MasterDashboardScreen(
     onQuickDownload: (ApiToolId, String) -> Unit,
     onOpenAiChat: () -> Unit = {},
     onOpenNumberTab: () -> Unit = {},
+    onOpenNewsCardStudio: () -> Unit = {},
     onEditName: () -> Unit = {},
     onShareHistory: () -> Unit = {},
     onClearHistory: () -> Unit = {},
@@ -658,6 +660,15 @@ fun MasterDashboardScreen(
                                     .testTag("home_open_number_banner")
                             )
                         }
+
+                        // Featured News Card Studio Banner for "Jodi Sotti Hoto – যদি সত্যি হতো"
+                        NewsCardStudioPromoCard(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenNewsCardStudio()
+                            },
+                            modifier = Modifier.testTag("home_open_news_card_studio")
+                        )
                     }
                 }
             }
@@ -770,6 +781,105 @@ private fun SmartShortcutCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewsCardStudioPromoCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SaasCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .bouncyClickable(onClick = onClick),
+        cornerRadius = 24.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            BrandEmerald.copy(alpha = 0.14f),
+                            BrandAmber.copy(alpha = 0.08f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(
+                        Brush.linearGradient(listOf(BrandEmerald, BrandEmeraldDeep))
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Newspaper,
+                    contentDescription = "News Card Studio",
+                    tint = Color.White,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(
+                        text = "Islamic Postcard Studio",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = BrandEmerald.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "8 Themes • 6 Fonts",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandEmerald,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Jodi Sotti Hoto – যদি সত্যি হতো • Scenic Islamic Postcards",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Open News Card Studio",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
