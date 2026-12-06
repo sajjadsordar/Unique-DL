@@ -781,7 +781,8 @@ class GeminiDirectClient {
     suspend fun suggestBengaliScriptCutIndices(
         sentences: List<com.example.util.ScriptSentence>,
         pace: com.example.util.VoicePacePreset,
-        maxAllowedSeconds: Int = 160
+        targetWords: Int = com.example.util.ScriptSplitterEngine.DEFAULT_TARGET_WORDS,
+        maxAllowedWords: Int = com.example.util.ScriptSplitterEngine.DEFAULT_MAX_WORDS
     ): List<com.example.util.AiCutDecision> = withContext(Dispatchers.IO) {
         val apiKey = BuildConfig.GEMINI_API_KEY.trim()
         if (!hasValidApiKey()) {
@@ -791,40 +792,41 @@ class GeminiDirectClient {
             )
         }
 
-        val safeMax = maxAllowedSeconds.coerceIn(135, 165)
+        val safeMaxWords = maxAllowedWords.coerceIn(320, 560)
+        val minWords = (targetWords * 0.80).toInt().coerceAtLeast(240)
         val systemPrompt = """
             You are an expert Bangladeshi YouTube Movie Explanation script editor preparing parts for Google AI Studio TTS voiceover.
-            You will receive numbered Bengali sentences with their estimated speech duration in seconds [idx | Xs | P?].
+            The creator's verified speaking speed is ~${pace.wpm.toInt()} Bengali words/min (~410 words = 2 minutes 10 seconds).
+            You will receive numbered Bengali sentences with their exact word count [idx | Xw | @TotalWords | P?].
             ("P" means a new paragraph starts at this sentence).
 
             Goal:
             Choose the sentence indices where Part 2, Part 3, Part 4... should START so that:
-            1. Each part is ideally around 120 seconds (2:00), and may stretch between 100s and ${safeMax}s (NEVER over ${safeMax}s, NEVER near 3:00!).
-            2. CRITICAL: Start each new part at a natural story/scene/time transition where a tiny voice tone shift feels 100% natural to listeners — for example starting with phrases like "এরপর", "কিছুক্ষণ পর", "পরের দিন", "অন্যদিকে", "এদিকে", "তারপর", "হঠাৎ", "পরের দৃশ্যে", "সকালে", "রাতে", "একদিন", "অবশেষে", or a clear shift in scene, location, time, or character focus.
-            3. NEVER start a new part in the middle of an active back-and-forth dialogue or continuous action beat if a cleaner scene transition exists within 100s..${safeMax}s.
+            1. Each part targets around $targetWords words (~2:05–2:10 min), and may range between $minWords and $safeMaxWords words (NEVER over $safeMaxWords words, NEVER near 3:00!).
+            2. CRITICAL: Start each new part at a natural story/scene/time transition where a tiny voice tone shift feels 100% natural to listeners — for example starting with phrases like "এরপর", "কিছুক্ষণ পর", "ঠিক তখনই", "পরের দিন", "অন্যদিকে", "এদিকে", "তারপর", "হঠাৎ", "পরের দৃশ্যে", "সকালে", "রাতে", "একদিন", "অবশেষে", or a clear shift in scene, location, time, or character focus.
+            3. NEVER start a new part in the middle of an active back-and-forth dialogue or continuous action beat if a cleaner scene transition exists within $minWords..$safeMaxWords words.
             4. Do NOT include index 0 (Part 1 always starts at 0).
 
             Respond ONLY with valid JSON:
             {"cuts":[{"startIndex":18,"reasonBn":"নতুন দৃশ্য ও সময় পরিবর্তন ('কিছুক্ষণ পর')"},{"startIndex":37,"reasonBn":"অন্য চরিত্রের দৃশ্যে পরিবর্তন ('অন্যদিকে')"}]}
         """.trimIndent()
 
-        // Build compact indexed manifest so even 25-minute scripts fit comfortably in prompt budget
+        // Build compact word-count manifest so even 25-minute scripts fit comfortably in prompt budget
         val manifest = buildString {
-            var cumSec = 0.0
+            var cumWords = 0
             for (s in sentences) {
-                val sec = com.example.util.ScriptSplitterEngine.estimateSentenceSeconds(s, pace)
-                cumSec += sec
+                cumWords += s.wordCount
                 val snippet = if (s.text.length > 95) {
                     s.text.take(65) + " … " + s.text.takeLast(24)
                 } else {
                     s.text
                 }
                 val pFlag = if (s.startsNewParagraph) "|P" else ""
-                append("[${s.index}|${sec.toInt()}s|@${cumSec.toInt()}s$pFlag] $snippet\n")
+                append("[${s.index}|${s.wordCount}w|@${cumWords}w$pFlag] $snippet\n")
             }
         }
 
-        val prompt = "Target per part: ~120s (range 100s..${safeMax}s, STRICT MAX ${safeMax}s). Total sentences: ${sentences.size}.\n\n$manifest"
+        val prompt = "Target per part: ~$targetWords words (range $minWords..$safeMaxWords words, STRICT MAX $safeMaxWords words). Total sentences: ${sentences.size}.\n\n$manifest"
 
         val modelsToTry = TEXT_MODELS.toMutableList()
         var lastError: Throwable? = null

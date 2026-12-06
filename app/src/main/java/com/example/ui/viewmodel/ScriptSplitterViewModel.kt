@@ -21,14 +21,14 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import kotlin.math.roundToInt
 
 data class ScriptSplitterUiState(
     val rawScript: String = "",
     val totalWords: Int = 0,
     val totalEstimatedSeconds: Int = 0,
-    val voicePace: VoicePacePreset = VoicePacePreset.NORMAL_130,
-    val maxLimitSeconds: Int = 160, // Default 2:40 max (strictly under 3:00)
+    val voicePace: VoicePacePreset = VoicePacePreset.NORMAL_190,
+    val targetWordsPerPart: Int = ScriptSplitterEngine.DEFAULT_TARGET_WORDS, // 400 words ≈ 2:06 (calibrated to 411w = 2:10)
+    val maxAllowedWords: Int = ScriptSplitterEngine.DEFAULT_MAX_WORDS,       // 505 words ≈ 2:39 (strictly under 2:40 / never 3:00)
     val spacingStyle: NotepadSpacingStyle = NotepadSpacingStyle.WIDE_6,
     val headerStyle: PartHeaderStyle = PartHeaderStyle.SIMPLE_EN,
     val includeDurationInHeader: Boolean = false,
@@ -44,6 +44,9 @@ data class ScriptSplitterUiState(
 ) {
     val completedPartsCount: Int
         get() = parts.count { it.isDone }
+
+    val maxAllowedSecondsDisplay: Int
+        get() = ScriptSplitterEngine.estimateSecondsFromWords(maxAllowedWords, voicePace)
 
     val formattedNotepadOutput: String
         get() = ScriptSplitterEngine.formatForNotepad(
@@ -67,7 +70,7 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
     fun updateRawScript(text: String) {
         val pace = _uiState.value.voicePace
         val words = ScriptSplitterEngine.countWords(text)
-        val estSec = ScriptSplitterEngine.estimateSeconds(text, words, pace.wpm).roundToInt()
+        val estSec = ScriptSplitterEngine.estimateSecondsFromWords(words, pace)
         _uiState.update {
             it.copy(
                 rawScript = text,
@@ -111,10 +114,15 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
 
     fun selectVoicePace(pace: VoicePacePreset) {
         val state = _uiState.value
-        val estSec = ScriptSplitterEngine.estimateSeconds(state.rawScript, state.totalWords, pace.wpm).roundToInt()
+        val estSec = ScriptSplitterEngine.estimateSecondsFromWords(state.totalWords, pace)
+        // Adjust default target & max words smoothly to match selected WPM (~2:06 target, ~2:39 max)
+        val syncedTarget = ScriptSplitterEngine.wordsForSeconds(126, pace)
+        val syncedMax = ScriptSplitterEngine.wordsForSeconds(159, pace)
         _uiState.update {
             it.copy(
                 voicePace = pace,
+                targetWordsPerPart = syncedTarget,
+                maxAllowedWords = syncedMax,
                 totalEstimatedSeconds = estSec,
                 copiedAllSuccess = false
             )
@@ -124,11 +132,29 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
         }
     }
 
-    fun selectMaxLimitSeconds(seconds: Int) {
-        val safe = seconds.coerceIn(135, ScriptSplitterEngine.HARD_NEVER_THREE_MIN_SECONDS)
+    fun selectTargetWords(words: Int) {
+        val safeTarget = words.coerceIn(300, 460)
+        val currentMax = _uiState.value.maxAllowedWords
+        val adjustedMax = currentMax.coerceAtLeast(safeTarget + 55)
         _uiState.update {
             it.copy(
-                maxLimitSeconds = safe,
+                targetWordsPerPart = safeTarget,
+                maxAllowedWords = adjustedMax,
+                copiedAllSuccess = false
+            )
+        }
+        if (_uiState.value.parts.isNotEmpty()) {
+            splitScriptOffline(silent = true)
+        }
+    }
+
+    fun selectMaxAllowedWords(words: Int) {
+        val safeMax = words.coerceIn(380, 540)
+        val safeTarget = _uiState.value.targetWordsPerPart.coerceAtMost(safeMax - 40)
+        _uiState.update {
+            it.copy(
+                targetWordsPerPart = safeTarget,
+                maxAllowedWords = safeMax,
                 copiedAllSuccess = false
             )
         }
@@ -180,11 +206,11 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
         viewModelScope.launch {
             val (sentences, parts) = withContext(Dispatchers.Default) {
                 val tokenized = ScriptSplitterEngine.tokenizeIntoSentences(state.rawScript)
-                val split = ScriptSplitterEngine.splitScriptSmartly(
+                val split = ScriptSplitterEngine.splitScriptByWordCount(
                     sentences = tokenized,
                     pace = state.voicePace,
-                    targetSeconds = ScriptSplitterEngine.TARGET_SECONDS,
-                    maxAllowedSeconds = state.maxLimitSeconds,
+                    targetWords = state.targetWordsPerPart,
+                    maxAllowedWords = state.maxAllowedWords,
                     customCues = parsedCustomCues()
                 )
                 tokenized to split
@@ -207,7 +233,7 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
                     statusMessage = if (silent) {
                         it.statusMessage
                     } else {
-                        "মোট ${ScriptSplitterEngine.toBengaliDigits(parts.size)}টি স্মুথ পার্ট তৈরি হয়েছে • প্রতিটি পার্ট ট্রানজিশন শব্দ থেকে শুরু!"
+                        "মোট $totalWords শব্দ → ${ScriptSplitterEngine.toBengaliDigits(parts.size)}টি পার্ট (~${state.targetWordsPerPart} শব্দ/পার্ট • সর্বোচ্চ ${state.maxAllowedWords} শব্দ)"
                     }
                 )
             }
@@ -216,7 +242,8 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
 
     /**
      * Optional 1-tap Gemini AI Scene-Transition refinement:
-     * Keeps 100% of original script text untouched, only optimizes cut sentence boundaries.
+     * Keeps 100% of original script text untouched, only optimizes cut sentence boundaries
+     * using exact word-count targets calibrated to 411 words ≈ 2:10.
      */
     fun optimizeCutsWithAi() {
         val state = _uiState.value
@@ -231,7 +258,7 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
                 it.copy(
                     isAiOptimizing = true,
                     errorMessage = null,
-                    statusMessage = "AI গল্পের দৃশ্য পরিবর্তন খুঁজে নিখুঁত কাট পয়েন্ট ঠিক করছে..."
+                    statusMessage = "AI গল্পের দৃশ্য পরিবর্তন খুঁজে ~${state.targetWordsPerPart} শব্দের নিখুঁত কাট পয়েন্ট ঠিক করছে..."
                 )
             }
 
@@ -245,18 +272,22 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
                 }
                 cachedSentences = sentences
 
-                if (sentences.size < 4) {
-                    val offlineParts = ScriptSplitterEngine.splitScriptSmartly(
+                val totalWords = sentences.sumOf { it.wordCount }
+                if (totalWords <= state.maxAllowedWords || sentences.size < 4) {
+                    val offlineParts = ScriptSplitterEngine.splitScriptByWordCount(
                         sentences = sentences,
                         pace = state.voicePace,
-                        maxAllowedSeconds = state.maxLimitSeconds,
+                        targetWords = state.targetWordsPerPart,
+                        maxAllowedWords = state.maxAllowedWords,
                         customCues = parsedCustomCues()
                     )
                     _uiState.update {
                         it.copy(
                             parts = offlineParts,
+                            totalWords = totalWords,
+                            totalEstimatedSeconds = offlineParts.sumOf { p -> p.estimatedSeconds },
                             isAiOptimizing = false,
-                            statusMessage = "স্ক্রিপ্টটি ছোট হওয়ায় ১টি পার্টেই রাখা হয়েছে।"
+                            statusMessage = "মোট $totalWords শব্দ (~${ScriptSplitterEngine.formatDurationMmSs(offlineParts.sumOf { p -> p.estimatedSeconds })}) হওয়ায় এটি ১টি পার্টেই সম্পূর্ণ ফিট হয়েছে।"
                         )
                     }
                     return@launch
@@ -265,7 +296,8 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
                 val aiCuts = geminiClient.suggestBengaliScriptCutIndices(
                     sentences = sentences,
                     pace = state.voicePace,
-                    maxAllowedSeconds = state.maxLimitSeconds
+                    targetWords = state.targetWordsPerPart,
+                    maxAllowedWords = state.maxAllowedWords
                 )
 
                 val doneSet = state.parts.filter { it.isDone }.map { it.partNumber }.toSet()
@@ -274,7 +306,8 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
                         sentences = sentences,
                         aiCuts = aiCuts,
                         pace = state.voicePace,
-                        maxAllowedSeconds = state.maxLimitSeconds,
+                        targetWords = state.targetWordsPerPart,
+                        maxAllowedWords = state.maxAllowedWords,
                         customCues = parsedCustomCues(),
                         donePartNumbers = doneSet
                     )
@@ -282,7 +315,6 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
 
                 cachedAiReasons = aiCuts.associate { it.startSentenceIndex to it.reasonBn }
                 val totalSec = aiParts.sumOf { it.estimatedSeconds }
-                val totalWords = aiParts.sumOf { it.wordCount }
 
                 _uiState.update {
                     it.copy(
@@ -292,11 +324,10 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
                         isAiOptimizing = false,
                         isAiOptimized = true,
                         copiedAllSuccess = false,
-                        statusMessage = "AI সিন-কাট সম্পন্ন! ${ScriptSplitterEngine.toBengaliDigits(aiParts.size)}টি পার্ট গল্পের সেরা দৃশ্য পরিবর্তনে ভাগ হয়েছে।"
+                        statusMessage = "AI সিন-কাট সম্পন্ন! $totalWords শব্দ → ${ScriptSplitterEngine.toBengaliDigits(aiParts.size)}টি স্মুথ পার্ট।"
                     )
                 }
             } catch (t: Throwable) {
-                // Gracefully ensure offline split is still ready so the user is never blocked
                 if (_uiState.value.parts.isEmpty()) {
                     splitScriptOffline(silent = true)
                 }
@@ -370,7 +401,7 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
         _uiState.update {
             it.copy(
                 lastCopiedPartNumber = part.partNumber,
-                statusMessage = "Part ${part.partNumber} (${ScriptSplitterEngine.formatDurationMmSs(part.estimatedSeconds)}) কপি হয়েছে — সরাসরি AI Studio-তে পেস্ট করুন।"
+                statusMessage = "Part ${part.partNumber} (${part.wordCount} শব্দ • ~${ScriptSplitterEngine.formatDurationMmSs(part.estimatedSeconds)}) কপি হয়েছে।"
             )
         }
     }
@@ -387,7 +418,7 @@ class ScriptSplitterViewModel(application: Application) : AndroidViewModel(appli
         _uiState.update {
             it.copy(
                 copiedAllSuccess = true,
-                statusMessage = "সম্পূর্ণ ${ScriptSplitterEngine.toBengaliDigits(state.parts.size)}টি পার্ট পর্যাপ্ত ফাঁকা লাইনসহ কপি হয়েছে! এখন আপনার Notepad-এ Paste করুন।"
+                statusMessage = "সম্পূর্ণ ${ScriptSplitterEngine.toBengaliDigits(state.parts.size)}টি পার্ট পর্যাপ্ত ফাঁকা লাইনসহ কপি হয়েছে! এখন Notepad-এ Paste করুন।"
             )
         }
     }

@@ -109,7 +109,8 @@ fun ScriptSplitterScreen(
     onSplitOffline: () -> Unit,
     onOptimizeWithAi: () -> Unit,
     onSelectPace: (VoicePacePreset) -> Unit,
-    onSelectMaxLimitSec: (Int) -> Unit,
+    onSelectTargetWords: (Int) -> Unit,
+    onSelectMaxWords: (Int) -> Unit,
     onSelectSpacingStyle: (NotepadSpacingStyle) -> Unit,
     onSelectHeaderStyle: (PartHeaderStyle) -> Unit,
     onToggleIncludeDuration: (Boolean) -> Unit,
@@ -271,7 +272,8 @@ fun ScriptSplitterScreen(
                     ScriptSplitterSettingsCard(
                         uiState = uiState,
                         onSelectPace = onSelectPace,
-                        onSelectMaxLimitSec = onSelectMaxLimitSec,
+                        onSelectTargetWords = onSelectTargetWords,
+                        onSelectMaxWords = onSelectMaxWords,
                         onSelectSpacingStyle = onSelectSpacingStyle,
                         onSelectHeaderStyle = onSelectHeaderStyle,
                         onToggleIncludeDuration = onToggleIncludeDuration,
@@ -374,7 +376,7 @@ fun ScriptSplitterScreen(
                                 color = MaterialTheme.colorScheme.onBackground
                             )
                             Text(
-                                text = "মোট ~${ScriptSplitterEngine.formatDurationMmSs(uiState.totalEstimatedSeconds)} • ${uiState.totalWords} শব্দ • প্রতিটি পার্ট < ${ScriptSplitterEngine.formatDurationMmSs(uiState.maxLimitSeconds)}",
+                                text = "মোট ${uiState.totalWords} শব্দ • ~${ScriptSplitterEngine.formatDurationMmSs(uiState.totalEstimatedSeconds)} • প্রতি পার্ট ~${uiState.targetWordsPerPart}–${uiState.maxAllowedWords} শব্দ",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1121,7 +1123,8 @@ private fun ScriptPartCard(
 private fun ScriptSplitterSettingsCard(
     uiState: ScriptSplitterUiState,
     onSelectPace: (VoicePacePreset) -> Unit,
-    onSelectMaxLimitSec: (Int) -> Unit,
+    onSelectTargetWords: (Int) -> Unit,
+    onSelectMaxWords: (Int) -> Unit,
     onSelectSpacingStyle: (NotepadSpacingStyle) -> Unit,
     onSelectHeaderStyle: (PartHeaderStyle) -> Unit,
     onToggleIncludeDuration: (Boolean) -> Unit,
@@ -1135,16 +1138,72 @@ private fun ScriptSplitterSettingsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "স্প্লিট ও নোটপ্যাড সেটিংস",
+                text = "ওয়ার্ড কাউন্ট ও নোটপ্যাড সেটিংস",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
 
-            // Voice Pace
+            // Direct Target Word Count per Part (Calibrated to user's 411 words = 2:10!)
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "AI ভয়েস বলার গতি (Google AI Studio WPM)",
+                    text = "প্রতি পার্টে টার্গেট ওয়ার্ড (আপনার ৪১১ শব্দ ≈ ২:১০ মি.)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val wordTargets = listOf(
+                        360 to "~১:৫৫ মি.",
+                        400 to "~২:০৬ • সেরা",
+                        440 to "~২:২০ মি."
+                    )
+                    wordTargets.forEach { (w, hint) ->
+                        SelectChip(
+                            title = "${ScriptSplitterEngine.toBengaliDigits(w)} শব্দ",
+                            subtitle = hint,
+                            selected = uiState.targetWordsPerPart == w,
+                            onClick = { onSelectTargetWords(w) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            // Max Word Ceiling (Strictly under 3:00!)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "সর্বোচ্চ ওয়ার্ড লিমিট (ট্রানজিশন খুঁজতে সর্বোচ্চ যতদূর যাবে)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SelectChip(
+                        title = "সর্বোচ্চ ৪৭৫ শব্দ",
+                        subtitle = "~২:৩০ মি. সীমা",
+                        selected = uiState.maxAllowedWords == 475,
+                        onClick = { onSelectMaxWords(475) },
+                        modifier = Modifier.weight(1f)
+                    )
+                    SelectChip(
+                        title = "সর্বোচ্চ ৫০৫ শব্দ",
+                        subtitle = "~২:৪০ মি. (সেরা)",
+                        selected = uiState.maxAllowedWords == 505,
+                        onClick = { onSelectMaxWords(505) },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Voice Pace Calibration
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "AI ভয়েস বলার গতি (ক্যালিব্রেটেড WPM)",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1162,34 +1221,6 @@ private fun ScriptSplitterSettingsCard(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                }
-            }
-
-            // Max Duration Ceiling (Strictly under 3:00!)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "প্রতি পার্টের সর্বোচ্চ সীমা (কখনোই ৩:০০ মি. হবে না)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    SelectChip(
-                        title = "সর্বোচ্চ ২:৩০ মি.",
-                        subtitle = "টার্গেট ~২:০০",
-                        selected = uiState.maxLimitSeconds == 150,
-                        onClick = { onSelectMaxLimitSec(150) },
-                        modifier = Modifier.weight(1f)
-                    )
-                    SelectChip(
-                        title = "সর্বোচ্চ ২:৪০ মি.",
-                        subtitle = "সেরা ট্রানজিশন ফিট",
-                        selected = uiState.maxLimitSeconds == 160,
-                        onClick = { onSelectMaxLimitSec(160) },
-                        modifier = Modifier.weight(1f)
-                    )
                 }
             }
 
@@ -1379,7 +1410,7 @@ private fun EmptyScriptGuideCard() {
 
             GuideBullet(
                 number = "১",
-                text = "প্রতিটি পার্ট ২:০০ মিনিট টার্গেট করে — ভালো ট্রানজিশন শব্দ পেলে ২:৩০–২:৪০ পর্যন্ত যায়, কখনোই ৩:০০ মিনিটে যায় না।"
+                text = "আপনার ভয়েস স্পিড (৪১১ শব্দ ≈ ২:১০ মি.) অনুযায়ী প্রতিটি পার্ট ~৪০০ শব্দ (সর্বোচ্চ ৪৭৫–৫০৫ শব্দ / ২:৩০–২:৪০ মি.) হিসেবে ভাগ হবে, কখনোই ৩:০০ মিনিটে যাবে না।"
             )
             GuideBullet(
                 number = "২",

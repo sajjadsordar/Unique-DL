@@ -3,14 +3,18 @@ package com.example.util
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/**
+ * Calibrated directly to real Bengali YouTube Movie-Explanation narration in Google AI Studio TTS:
+ * User real benchmark: ~411 Bengali words ≈ 02:10 (130 seconds) => ~190 words per minute (WPM).
+ */
 enum class VoicePacePreset(
     val labelBn: String,
     val wpm: Double,
     val subtitleBn: String
 ) {
-    SLOW_115("ধীর", 115.0, "115 শব্দ/মি."),
-    NORMAL_130("স্বাভাবিক", 130.0, "130 শব্দ/মি."),
-    FAST_145("দ্রুত", 145.0, "145 শব্দ/মি.")
+    SLOW_165("ধীর", 165.0, "১৬৫ শব্দ/মি."),
+    NORMAL_190("আমার স্পিড", 190.0, "১৯০ শব্দ/মি."),
+    FAST_215("দ্রুত", 215.0, "২১৫ শব্দ/মি.")
 }
 
 enum class NotepadSpacingStyle(
@@ -44,8 +48,7 @@ data class ScriptSentence(
     val index: Int,
     val text: String,
     val wordCount: Int,
-    val startsNewParagraph: Boolean,
-    val estimatedSecondsAt130: Double
+    val startsNewParagraph: Boolean
 )
 
 data class ScriptPartItem(
@@ -67,21 +70,23 @@ data class AiCutDecision(
 )
 
 /**
- * Smart Bengali Movie-Explanation Script Splitter tuned for Google AI Studio TTS.
+ * Word-Count Calibrated Smart Bengali Script-to-Parts Splitter.
  *
- * Splits long scripts into ~2:00 minute parts (flexible up to 2:30–2:40, strictly under 3:00)
- * while preferring natural Bengali scene/time transition openers ("এরপর", "কিছুক্ষণ পর",
- * "অন্যদিকে", "পরের দিন", "হঠাৎ", etc.) so minor AI TTS voice variations between parts
- * sound completely natural and imperceptible to listeners.
- *
- * Preserves 100% of the user's original script wording verbatim.
+ * Calibrated to user's exact Google AI Studio TTS benchmark:
+ * - ~400–411 words ≈ 02:06 – 02:10 minutes (190 WPM)
+ * - Target per part: ~400 words (adjustable 360 / 400 / 440 words)
+ * - Flexible ceiling: 475 words (~2:30) or 505 words (~2:40) — strictly NEVER reaching 3:00 (~570 words)
+ * - Hunts for natural Bengali scene/time transition openers ("এরপর", "কিছুক্ষণ পর", "ঠিক তখনই",
+ *   "অন্যদিকে", "পরের দিন", "হঠাৎ", etc.) so minor TTS voice tone shifts between parts go unnoticed.
+ * - Preserves 100% of the user's original script wording verbatim.
  */
 object ScriptSplitterEngine {
 
-    const val TARGET_SECONDS = 120
-    const val HARD_NEVER_THREE_MIN_SECONDS = 165
+    const val DEFAULT_TARGET_WORDS = 400 // ~2:06 at 190 WPM (matches user's 411 words = 2:10)
+    const val DEFAULT_MAX_WORDS = 505    // ~2:39 at 190 WPM (strictly under 2:40 / never 3:00)
+    const val HARD_CEILING_SECONDS = 165 // Strict < 2:45 ceiling so it never reaches 3:00
 
-    // Tier 1: Strong scene, time, or perspective transition phrases (sorted longest-first at match time)
+    // Tier 1: Strong scene, time, or perspective transition phrases (sorted longest-first)
     private val STRONG_TRANSITION_PHRASES = listOf(
         "পরের দিন সকালে",
         "পরদিন সকালে",
@@ -91,6 +96,8 @@ object ScriptSplitterEngine {
         "এর কিছুক্ষণ পর",
         "তার কিছুক্ষণ পর",
         "অল্প কিছুক্ষণ পর",
+        "আজ অনেকদিন পর",
+        "অনেকদিন পর",
         "এই ঘটনার পর",
         "ঠিক সেই মুহূর্তে",
         "ঠিক এমন সময়",
@@ -110,6 +117,7 @@ object ScriptSplitterEngine {
         "কয়েক বছর পর",
         "কিছু সময় পর",
         "কিছুদিন পর",
+        "কিছুদিন আগে",
         "অনেকক্ষণ পর",
         "কিছুক্ষণ পর",
         "কিছুক্ষণ পরে",
@@ -129,6 +137,8 @@ object ScriptSplitterEngine {
         "ঠিক তখনই",
         "ঠিক তখনি",
         "কিন্তু হঠাৎ",
+        "কিন্তু পরক্ষণেই",
+        "পরক্ষণেই",
         "হঠাৎ করেই",
         "হঠাৎ করে",
         "হঠাৎই",
@@ -192,6 +202,7 @@ object ScriptSplitterEngine {
         "এখন",
         "পরে",
         "আবার",
+        "আজ",
         "আসলে",
         "মূলত",
         "কিন্তু",
@@ -238,30 +249,26 @@ object ScriptSplitterEngine {
         return count
     }
 
-    fun estimateSeconds(
-        text: String,
-        wordCount: Int,
-        wpm: Double,
-        startsNewParagraph: Boolean = false
-    ): Double {
-        if (wordCount <= 0) return 0.0
-        val baseSpeechSec = (wordCount.toDouble() / wpm.coerceAtLeast(80.0)) * 60.0
-        var pauseBonus = 0.0
-        for (ch in text) {
-            when (ch) {
-                '।', '?', '!' -> pauseBonus += 0.34
-                ',', ';', ':', '—', '–' -> pauseBonus += 0.14
-            }
-        }
-        if (startsNewParagraph) {
-            pauseBonus += 0.55
-        }
-        return baseSpeechSec + pauseBonus
+    /**
+     * Exact word-count based duration estimation calibrated to user's real measurement:
+     * At 190 WPM: 411 words = 130s (02:10), 400 words = 126s (02:06), 475 words = 150s (02:30), 505 words = 159s (02:39).
+     */
+    fun estimateSecondsFromWords(wordCount: Int, pace: VoicePacePreset): Int {
+        if (wordCount <= 0) return 0
+        return ((wordCount.toDouble() / pace.wpm.coerceAtLeast(100.0)) * 60.0)
+            .roundToInt()
+            .coerceAtLeast(1)
+    }
+
+    fun wordsForSeconds(seconds: Int, pace: VoicePacePreset): Int {
+        return ((seconds.toDouble() / 60.0) * pace.wpm).roundToInt().coerceAtLeast(50)
     }
 
     /**
      * Tokenizes raw Bengali/mixed script into ordered sentences while preserving
      * exact user text and paragraph boundary metadata.
+     * Even if a block is missing '।' (dari), oversized blocks are cleanly broken RIGHT BEFORE
+     * internal Bengali transition phrases (e.g., "ঠিক তখনই", "এরপর", "কিছুক্ষণ পর")!
      */
     fun tokenizeIntoSentences(rawScript: String): List<ScriptSentence> {
         val normalized = rawScript
@@ -279,7 +286,6 @@ object ScriptSplitterEngine {
 
         for (pIndex in rawParagraphs.indices) {
             val paragraph = rawParagraphs[pIndex]
-            // Preserve single line breaks within a paragraph if the user wrote each line separately
             val lines = paragraph.split("\n").map { it.trim() }.filter { it.isNotEmpty() }
             var isFirstInParagraph = true
 
@@ -291,10 +297,10 @@ object ScriptSplitterEngine {
                     val words = countWords(trimmed)
                     if (words == 0) continue
 
-                    // If a single sentence has no punctuation and is extremely long (> 85 words),
-                    // softly split on commas/clauses so we can still keep every part under 2:40.
-                    if (words > 85) {
-                        val subClauses = splitOversizedSentence(trimmed, maxWordsPerClause = 45)
+                    // If a run-on block without '।' is long (> 45 words), break it cleanly right before
+                    // any internal strong Bengali transition phrase so cuts can land on "ঠিক তখনই" / "এরপর" etc.!
+                    if (words > 45) {
+                        val subClauses = splitUnpunctuatedRunOnBlock(trimmed, maxWordsPerClause = 48)
                         for ((subIdx, clause) in subClauses.withIndex()) {
                             val cw = countWords(clause)
                             if (cw <= 0) continue
@@ -304,8 +310,7 @@ object ScriptSplitterEngine {
                                     index = sentenceIdx++,
                                     text = clause,
                                     wordCount = cw,
-                                    startsNewParagraph = startsPara,
-                                    estimatedSecondsAt130 = estimateSeconds(clause, cw, 130.0, startsPara)
+                                    startsNewParagraph = startsPara
                                 )
                             )
                         }
@@ -316,8 +321,7 @@ object ScriptSplitterEngine {
                                 index = sentenceIdx++,
                                 text = trimmed,
                                 wordCount = words,
-                                startsNewParagraph = startsPara,
-                                estimatedSecondsAt130 = estimateSeconds(trimmed, words, 130.0, startsPara)
+                                startsNewParagraph = startsPara
                             )
                         )
                     }
@@ -339,7 +343,6 @@ object ScriptSplitterEngine {
                 (ch == '.' && isRealEnglishPeriod(line, i))
 
             if (isSentenceEnd) {
-                // Consume consecutive punctuation or closing quotes right after sentence end
                 while (i + 1 < line.length && line[i + 1] in charArrayOf('।', '?', '!', '.', '"', '\'', '”', '’', ')', ']', '…')) {
                     i++
                     current.append(line[i])
@@ -360,7 +363,6 @@ object ScriptSplitterEngine {
     }
 
     private fun isRealEnglishPeriod(text: String, dotIndex: Int): Boolean {
-        // Avoid splitting inside ellipsis "..." or decimal numbers like "2.5"
         val prev = text.getOrNull(dotIndex - 1)
         val next = text.getOrNull(dotIndex + 1)
         if (prev == '.' || next == '.') return false
@@ -368,32 +370,51 @@ object ScriptSplitterEngine {
         return next == null || next.isWhitespace()
     }
 
-    private fun splitOversizedSentence(sentence: String, maxWordsPerClause: Int): List<String> {
-        val tokens = sentence.split(Regex("\\s+")).filter { it.isNotEmpty() }
-        if (tokens.size <= maxWordsPerClause) return listOf(sentence)
+    /**
+     * Handles real-world dictated/fast-typed Bengali scripts that sometimes omit '।' (dari)
+     * across 60–150 words. First splits right before internal strong transition cues
+     * ("ঠিক তখনই", "এরপর", "কিছুক্ষণ পর", "হঠাৎ", "অন্যদিকে", etc.), then falls back to comma/word chunks.
+     */
+    private fun splitUnpunctuatedRunOnBlock(block: String, maxWordsPerClause: Int): List<String> {
+        val tokens = block.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (tokens.size <= maxWordsPerClause) return listOf(block)
+
         val out = mutableListOf<String>()
         val buf = mutableListOf<String>()
-        for (tok in tokens) {
+
+        var i = 0
+        while (i < tokens.size) {
+            // Check if remaining text starting at token i begins with a strong Bengali transition phrase
+            if (buf.size >= 14) {
+                val lookahead = buildString {
+                    for (k in i until (i + 4).coerceAtMost(tokens.size)) {
+                        if (k > i) append(' ')
+                        append(tokens[k])
+                    }
+                }
+                val hitsStrongCue = STRONG_TRANSITION_PHRASES.any { phrase ->
+                    startsWithPhraseBoundary(lookahead, phrase)
+                }
+                if (hitsStrongCue) {
+                    out.add(buf.joinToString(" "))
+                    buf.clear()
+                }
+            }
+
+            val tok = tokens[i]
             buf.add(tok)
             val endsWithComma = tok.endsWith(",") || tok.endsWith(";") || tok.endsWith("—")
-            if (buf.size >= maxWordsPerClause || (buf.size >= 25 && endsWithComma)) {
+            if (buf.size >= maxWordsPerClause || (buf.size >= 28 && endsWithComma)) {
                 out.add(buf.joinToString(" "))
                 buf.clear()
             }
+            i++
         }
+
         if (buf.isNotEmpty()) {
             out.add(buf.joinToString(" "))
         }
         return out
-    }
-
-    fun estimateSentenceSeconds(sentence: ScriptSentence, pace: VoicePacePreset): Double {
-        return estimateSeconds(
-            text = sentence.text,
-            wordCount = sentence.wordCount,
-            wpm = pace.wpm,
-            startsNewParagraph = sentence.startsNewParagraph
-        )
     }
 
     data class TransitionMatch(
@@ -421,7 +442,7 @@ object ScriptSplitterEngine {
                 val paraBonus = if (sentence.startsNewParagraph) 24.0 else 0.0
                 return TransitionMatch(
                     phrase = cue,
-                    tierScore = 125.0 + paraBonus,
+                    tierScore = 128.0 + paraBonus,
                     quality = CutQuality.STRONG_TRANSITION,
                     reasonBn = "\"$cue...\" (কাস্টম ট্রানজিশন) দিয়ে স্মুথ শুরু"
                 )
@@ -439,7 +460,7 @@ object ScriptSplitterEngine {
                 }
                 return TransitionMatch(
                     phrase = phrase,
-                    tierScore = 110.0 + paraBonus,
+                    tierScore = 112.0 + paraBonus,
                     quality = CutQuality.STRONG_TRANSITION,
                     reasonBn = label
                 )
@@ -463,7 +484,7 @@ object ScriptSplitterEngine {
         if (sentence.startsNewParagraph) {
             return TransitionMatch(
                 phrase = null,
-                tierScore = 50.0,
+                tierScore = 52.0,
                 quality = CutQuality.PARAGRAPH_BREAK,
                 reasonBn = "নতুন প্যারাগ্রাফ বিরতি থেকে স্মুথ শুরু"
             )
@@ -476,7 +497,7 @@ object ScriptSplitterEngine {
                 phrase = null,
                 tierScore = -75.0,
                 quality = CutQuality.SENTENCE_END,
-                reasonBn = "সময়সীমা রক্ষায় বাক্যের শেষে ভাগ করা হয়েছে"
+                reasonBn = "ওয়ার্ড লিমিট রক্ষায় বাক্যের শেষে ভাগ করা হয়েছে"
             )
         }
 
@@ -492,35 +513,35 @@ object ScriptSplitterEngine {
         if (!sentence.startsWith(phrase, ignoreCase = true)) return false
         if (sentence.length == phrase.length) return true
         val nextChar = sentence[phrase.length]
-        // Ensure we didn't match a prefix of an unrelated longer word
         return nextChar.isWhitespace() ||
             nextChar in charArrayOf(',', '।', '?', '!', ':', ';', '—', '–', '-', '"', '\'', '”', '’')
     }
 
     /**
-     * Offline Smart Transition Splitter:
-     * Targets ~2:00 (120s), flexible up to maxAllowedSeconds (e.g., 150s = 2:30 or 160s = 2:40),
-     * strictly NEVER reaching 3:00 (180s), while hunting for natural Bengali transition words.
+     * Exact Word-Count Based Smart Transition Splitter:
+     * - Default Target: ~400 words (~02:06 at 190 WPM, calibrated to user's 411 words = 02:10)
+     * - Flexible Max Window: up to maxAllowedWords (e.g., 475 words = 2:30, or 505 words = 2:40)
+     *   strictly NEVER hitting 3:00 (~570 words).
+     * - Searches [minWords .. maxAllowedWords] for the cleanest Bengali scene-transition opener.
      */
-    fun splitScriptSmartly(
+    fun splitScriptByWordCount(
         sentences: List<ScriptSentence>,
-        pace: VoicePacePreset = VoicePacePreset.NORMAL_130,
-        targetSeconds: Int = TARGET_SECONDS,
-        maxAllowedSeconds: Int = 160,
+        pace: VoicePacePreset = VoicePacePreset.NORMAL_190,
+        targetWords: Int = DEFAULT_TARGET_WORDS,
+        maxAllowedWords: Int = DEFAULT_MAX_WORDS,
         customCues: List<String> = emptyList()
     ): List<ScriptPartItem> {
         if (sentences.isEmpty()) return emptyList()
 
-        val safeMaxSec = maxAllowedSeconds.coerceIn(135, HARD_NEVER_THREE_MIN_SECONDS)
-        val safeTargetSec = targetSeconds.coerceIn(95, safeMaxSec - 15)
-        val minCutSec = (safeTargetSec - 28).coerceAtLeast(80)
+        // Hard ceiling so even at current WPM it never approaches 3:00
+        val hardMaxByTime = wordsForSeconds(HARD_CEILING_SECONDS, pace)
+        val safeMaxWords = maxAllowedWords.coerceIn(320, hardMaxByTime.coerceAtLeast(360))
+        val safeTargetWords = targetWords.coerceIn(260, (safeMaxWords - 30).coerceAtLeast(280))
+        val minCutWords = (safeTargetWords * 0.80).roundToInt().coerceAtLeast(240)
 
-        val durations = DoubleArray(sentences.size) { i ->
-            estimateSentenceSeconds(sentences[i], pace)
-        }
-        val prefixSec = DoubleArray(sentences.size + 1)
+        val prefixWords = IntArray(sentences.size + 1)
         for (i in sentences.indices) {
-            prefixSec[i + 1] = prefixSec[i] + durations[i]
+            prefixWords[i + 1] = prefixWords[i] + sentences[i].wordCount
         }
 
         val cutStarts = mutableListOf(0)
@@ -528,18 +549,18 @@ object ScriptSplitterEngine {
         val n = sentences.size
 
         while (startIdx < n) {
-            val remainingSec = prefixSec[n] - prefixSec[startIdx]
-            // Everything remaining fits safely within our max ceiling (e.g., <= 2:40)
-            if (remainingSec <= safeMaxSec.toDouble()) {
+            val remainingWords = prefixWords[n] - prefixWords[startIdx]
+            // Everything remaining fits comfortably within our max word limit (e.g., 411 <= 505!)
+            if (remainingWords <= safeMaxWords) {
                 break
             }
 
-            // If remaining script is just slightly over max (e.g., 2:45 to 3:40),
-            // aim near half of remainingSec so the last two parts are nicely balanced instead of 2:35 + 0:20!
-            val desiredTarget = if (remainingSec <= (safeMaxSec * 1.65)) {
-                (remainingSec / 2.0).coerceIn(minCutSec.toDouble(), safeTargetSec.toDouble())
+            // If remaining words are slightly over max (e.g., 520 to 780 words),
+            // balance the final two parts nicely (~350 + ~350) instead of 490 + 60!
+            val desiredTarget = if (remainingWords <= (safeMaxWords * 1.62).roundToInt()) {
+                (remainingWords / 2).coerceIn(minCutWords, safeTargetWords)
             } else {
-                safeTargetSec.toDouble()
+                safeTargetWords
             }
 
             var bestCut = -1
@@ -547,34 +568,37 @@ object ScriptSplitterEngine {
             var fallbackCutBeforeCeiling = -1
 
             for (cand in (startIdx + 1) until n) {
-                val chunkSec = prefixSec[cand] - prefixSec[startIdx]
-                if (chunkSec <= safeMaxSec.toDouble()) {
+                val chunkWords = prefixWords[cand] - prefixWords[startIdx]
+                if (chunkWords <= safeMaxWords) {
                     fallbackCutBeforeCeiling = cand
                 }
-                if (chunkSec > safeMaxSec.toDouble()) {
+                if (chunkWords > safeMaxWords) {
                     break
                 }
-                if (chunkSec < minCutSec.toDouble()) {
+                if (chunkWords < minCutWords) {
                     continue
                 }
 
-                val tailSec = prefixSec[n] - prefixSec[cand]
-                // Avoid leaving a tiny awkward tail (< 28s) when we still have room before ceiling
-                val tinyTailPenalty = if (tailSec < 28.0) -90.0 else if (tailSec < 45.0) -30.0 else 0.0
+                val tailWords = prefixWords[n] - prefixWords[cand]
+                val tinyTailPenalty = when {
+                    tailWords < 95 -> -95.0
+                    tailWords < 160 -> -35.0
+                    else -> 0.0
+                }
 
                 val transition = detectOpeningTransition(sentences[cand], customCues)
 
-                // Distance from ideal 2:00 target:
-                // Slight preference for staying close to 2:00, gentle penalty up to 2:30-2:40
-                // so a strong transition word at 2:18 or 2:32 beats a blind cut at 2:00!
-                val diff = chunkSec - desiredTarget
-                val timeScore = when {
-                    abs(diff) <= 12.0 -> 32.0 - abs(diff) * 0.6
-                    diff > 0.0 -> 24.0 - diff * 0.75 // Gentle decay between 2:12 and 2:40
-                    else -> 22.0 - abs(diff) * 1.1
+                // Word-count proximity score around desiredTarget (e.g., 400 words):
+                // Gentle decay up to safeMaxWords (475–505 words) so a strong Bengali transition
+                // at 430–480 words cleanly wins over a blind mid-scene cut at 400 words!
+                val diff = (chunkWords - desiredTarget).toDouble()
+                val wordScore = when {
+                    abs(diff) <= 35.0 -> 34.0 - abs(diff) * 0.20
+                    diff > 0.0 -> 27.0 - diff * 0.24
+                    else -> 24.0 - abs(diff) * 0.34
                 }
 
-                val totalScore = transition.tierScore + timeScore + tinyTailPenalty
+                val totalScore = transition.tierScore + wordScore + tinyTailPenalty
                 if (totalScore > bestScore) {
                     bestScore = totalScore
                     bestCut = cand
@@ -603,9 +627,7 @@ object ScriptSplitterEngine {
     }
 
     /**
-     * Rebuilds parts from explicit cut start indices (used by both offline splitter,
-     * Gemini AI Scene-Cut results, and manual 1-sentence boundary nudges).
-     * Guarantees 100% verbatim preservation of original user text.
+     * Rebuilds parts from explicit cut start indices while preserving 100% of original text verbatim.
      */
     fun buildPartsFromCutIndices(
         sentences: List<ScriptSentence>,
@@ -632,7 +654,7 @@ object ScriptSplitterEngine {
             val slice = sentences.subList(start, endExclusive)
             val joinedText = joinSentencesPreservingParagraphs(slice)
             val totalWords = slice.sumOf { it.wordCount }
-            val estSec = slice.sumOf { estimateSentenceSeconds(it, pace) }.roundToInt().coerceAtLeast(1)
+            val estSec = estimateSecondsFromWords(totalWords, pace)
 
             val partNumber = parts.size + 1
             val firstSentence = slice.first()
@@ -672,20 +694,21 @@ object ScriptSplitterEngine {
     }
 
     /**
-     * Validates and enforces the strict < 3:00 ceiling on Gemini AI-suggested cut points.
-     * If AI leaves any gap exceeding maxAllowedSeconds, offline transition logic subdivides
-     * that gap cleanly without losing a single sentence.
+     * Validates Gemini AI-suggested cut indices against the exact word-count ceiling so
+     * no part ever crosses maxAllowedWords (~2:40) or approaches 3:00.
      */
     fun applyValidatedAiCuts(
         sentences: List<ScriptSentence>,
         aiCuts: List<AiCutDecision>,
         pace: VoicePacePreset,
-        maxAllowedSeconds: Int = 160,
+        targetWords: Int = DEFAULT_TARGET_WORDS,
+        maxAllowedWords: Int = DEFAULT_MAX_WORDS,
         customCues: List<String> = emptyList(),
         donePartNumbers: Set<Int> = emptySet()
     ): List<ScriptPartItem> {
         if (sentences.isEmpty()) return emptyList()
-        val safeMaxSec = maxAllowedSeconds.coerceIn(135, HARD_NEVER_THREE_MIN_SECONDS)
+        val hardMaxByTime = wordsForSeconds(HARD_CEILING_SECONDS, pace)
+        val safeMaxWords = maxAllowedWords.coerceIn(320, hardMaxByTime.coerceAtLeast(360))
         val aiMap = aiCuts
             .filter { it.startSentenceIndex in 1 until sentences.size }
             .associate { it.startSentenceIndex to it.reasonBn }
@@ -699,19 +722,18 @@ object ScriptSplitterEngine {
             if (segStart >= segEnd) continue
 
             val segSlice = sentences.subList(segStart, segEnd)
-            val segDuration = segSlice.sumOf { estimateSentenceSeconds(it, pace) }
+            val segWords = segSlice.sumOf { it.wordCount }
 
             if (segStart > 0 && finalStarts.last() != segStart) {
                 finalStarts.add(segStart)
             }
 
-            if (segDuration > safeMaxSec.toDouble()) {
-                // Subdivide oversized AI span with offline smart splitter so we NEVER cross 2:40 / 3:00
-                val subParts = splitScriptSmartly(
+            if (segWords > safeMaxWords) {
+                val subParts = splitScriptByWordCount(
                     sentences = segSlice,
                     pace = pace,
-                    targetSeconds = TARGET_SECONDS,
-                    maxAllowedSeconds = safeMaxSec,
+                    targetWords = targetWords,
+                    maxAllowedWords = safeMaxWords,
                     customCues = customCues
                 )
                 for (sub in subParts.drop(1)) {
@@ -752,8 +774,7 @@ object ScriptSplitterEngine {
 
     /**
      * Formats ALL parts into one complete Notepad-ready string with generous blank lines
-     * ("অনেকগুলা স্পেস / এন্টার দিয়ে নিচে নামানো") between parts so the user can paste
-     * the whole output into Notepad and feed Part 1, Part 2, Part 3... cleanly into Google AI Studio.
+     * between parts so the user can paste into Notepad and copy part-by-part cleanly.
      */
     fun formatForNotepad(
         parts: List<ScriptPartItem>,
@@ -776,7 +797,7 @@ object ScriptSplitterEngine {
                 PartHeaderStyle.BENGALI_PARBO -> "পর্ব ${toBengaliDigits(part.partNumber)}"
             }
             val header = if (includeDurationInHeader) {
-                "$headerBase (~${formatDurationMmSs(part.estimatedSeconds)})"
+                "$headerBase (${part.wordCount} শব্দ • ~${formatDurationMmSs(part.estimatedSeconds)})"
             } else {
                 headerBase
             }
