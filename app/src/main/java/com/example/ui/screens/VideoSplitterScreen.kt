@@ -1,10 +1,11 @@
 package com.example.ui.screens
 
+import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
 import androidx.compose.foundation.BorderStroke
@@ -151,19 +152,32 @@ fun VideoSplitterScreen(
     val context = LocalContext.current
     var activeTab by rememberSaveable { mutableIntStateOf(0) }
 
-    // Zero-permission Android Photo Picker for Video selection
-    val videoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
+    // Instant zero-permission Local Video Picker (SAF OpenDocument with EXTRA_LOCAL_ONLY)
+    // Avoids Google Photo Picker's "Preparing your selected media (0 of 1 ready)" stall on large/cloud videos.
+    val localVideoPicker = rememberLauncherForActivityResult(
+        contract = object : ActivityResultContracts.OpenDocument() {
+            override fun createIntent(context: Context, input: Array<String>): Intent {
+                return super.createIntent(context, input).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+            }
+        }
     ) { uri ->
         if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
             onPickVideoUri(uri)
         }
     }
 
     fun launchVideoPicker() {
-        videoPicker.launch(
-            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
-        )
+        localVideoPicker.launch(arrayOf("video/*"))
     }
 
     fun shareSavedPart(part: VideoPartPlan) {

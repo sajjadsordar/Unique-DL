@@ -107,26 +107,13 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
                     return@launch
                 }
 
-                _uiState.update {
-                    it.copy(
-                        sourceVideo = metadata,
-                        outputBaseName = metadata.displayName,
-                        analysisStatusText = "কথার পজ ও ড্রামা হুক পিক স্ক্যান হচ্ছে…"
-                    )
-                }
-
-                audioEnergyProfile = VideoPartEngine.scanAudioEnergyProfile(
-                    context = appContext,
-                    uri = uri,
-                    durationMs = metadata.durationMs
-                )
-
                 val current = _uiState.value
-                val plans = VideoPartEngine.buildPartPlans(
+                audioEnergyProfile = FloatArray(0)
+                val initialPlans = VideoPartEngine.buildPartPlans(
                     durationMs = metadata.durationMs,
                     splitMode = current.splitMode,
                     customMinutes = current.customMinutes,
-                    smartSilenceCut = current.smartSilenceCut,
+                    smartSilenceCut = false,
                     hookIntroEnabled = current.globalHookIntroEnabled,
                     hookDurationMs = current.hookDurationSec * 1_000L,
                     audioProfile = audioEnergyProfile,
@@ -134,17 +121,44 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
                     globalBottomText = current.globalBottomText
                 )
 
+                // Show video & parts IMMEDIATELY (< 0.3s) without blocking UI on audio scan
                 _uiState.update {
                     it.copy(
+                        sourceVideo = metadata,
+                        outputBaseName = metadata.displayName,
                         isAnalyzingVideo = false,
                         analysisStatusText = "",
-                        parts = plans,
+                        parts = initialPlans,
                         selectedPartIndex = 0,
-                        statusBanner = "${plans.size}টি পার্টে ভাগ করা হয়েছে (${VideoPartEngine.formatTimecode(metadata.durationMs)})"
+                        statusBanner = "${initialPlans.size}টি পার্টে ভাগ করা হয়েছে (${VideoPartEngine.formatTimecode(metadata.durationMs)})"
                     )
                 }
                 scheduleOverlayPreviewRender()
-                loadThumbnailsForParts(uri, plans)
+                loadThumbnailsForParts(uri, initialPlans)
+
+                // Refine Smart Silence Cuts & Offline Audio Drama Peaks silently in background
+                val scannedProfile = VideoPartEngine.scanAudioEnergyProfile(
+                    context = appContext,
+                    uri = uri,
+                    durationMs = metadata.durationMs
+                )
+                audioEnergyProfile = scannedProfile
+                val latest = _uiState.value
+                if (latest.sourceVideo?.uri == uri && scannedProfile.any { it > 0f }) {
+                    val refinedPlans = VideoPartEngine.buildPartPlans(
+                        durationMs = metadata.durationMs,
+                        splitMode = latest.splitMode,
+                        customMinutes = latest.customMinutes,
+                        smartSilenceCut = latest.smartSilenceCut,
+                        hookIntroEnabled = latest.globalHookIntroEnabled,
+                        hookDurationMs = latest.hookDurationSec * 1_000L,
+                        audioProfile = scannedProfile,
+                        globalTopText = latest.globalTopText,
+                        globalBottomText = latest.globalBottomText,
+                        existingParts = latest.parts
+                    )
+                    _uiState.update { it.copy(parts = refinedPlans) }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
