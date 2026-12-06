@@ -5,6 +5,7 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -15,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,7 +98,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import com.example.ui.components.DeveloperProfileDialog
 import com.example.ui.components.EditDisplayNameDialog
-import com.example.ui.components.HistoryReportDialog
 import com.example.ui.components.LiveDateTimeBar
 import com.example.ui.components.SmoothDecelEasing
 import com.example.ui.components.SplashIntroOverlay
@@ -107,6 +108,7 @@ import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NewsCardStudioScreen
 import com.example.ui.screens.NumberLookupHubScreen
 import com.example.ui.screens.ToolDetailScreen
+import com.example.ui.screens.VideoSplitterScreen
 import com.example.ui.screens.YouTubeHubScreen
 import com.example.ui.theme.SRMasterKitTheme
 import com.example.ui.viewmodel.AiChatViewModel
@@ -114,6 +116,7 @@ import com.example.ui.viewmodel.AudioGapCutterViewModel
 import com.example.ui.viewmodel.DisplayNameState
 import com.example.ui.viewmodel.MasterViewModel
 import com.example.ui.viewmodel.NewsCardViewModel
+import com.example.ui.viewmodel.VideoSplitterViewModel
 import com.example.util.MediaSaver
 
 class MainActivity : ComponentActivity() {
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity() {
             val aiChatViewModel: AiChatViewModel = viewModel()
             val newsCardViewModel: NewsCardViewModel = viewModel()
             val audioGapCutterViewModel: AudioGapCutterViewModel = viewModel()
+            val videoSplitterViewModel: VideoSplitterViewModel = viewModel()
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
             SRMasterKitTheme(darkTheme = isDarkMode) {
@@ -138,6 +142,7 @@ class MainActivity : ComponentActivity() {
                     aiChatViewModel = aiChatViewModel,
                     newsCardViewModel = newsCardViewModel,
                     audioGapCutterViewModel = audioGapCutterViewModel,
+                    videoSplitterViewModel = videoSplitterViewModel,
                     pendingSharedText = pendingSharedText,
                     onConsumeSharedText = { pendingSharedText = null }
                 )
@@ -173,6 +178,7 @@ private enum class TopLevelDestination(
 private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
 private const val ROUTE_NEWS_CARD_STUDIO = "news_card_studio"
 private const val ROUTE_AUDIO_GAP_CUTTER = "audio_gap_cutter"
+private const val ROUTE_VIDEO_SPLITTER = "video_splitter_studio"
 
 @Composable
 private fun UniqueDlApp(
@@ -180,6 +186,7 @@ private fun UniqueDlApp(
     aiChatViewModel: AiChatViewModel,
     newsCardViewModel: NewsCardViewModel,
     audioGapCutterViewModel: AudioGapCutterViewModel,
+    videoSplitterViewModel: VideoSplitterViewModel,
     pendingSharedText: String? = null,
     onConsumeSharedText: () -> Unit = {}
 ) {
@@ -189,6 +196,7 @@ private fun UniqueDlApp(
     val chatUiState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
     val newsCardUiState by newsCardViewModel.uiState.collectAsStateWithLifecycle()
     val audioCutterUiState by audioGapCutterViewModel.uiState.collectAsStateWithLifecycle()
+    val videoSplitterUiState by videoSplitterViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(pendingSharedText.isNullOrBlank()) }
@@ -243,9 +251,13 @@ private fun UniqueDlApp(
     }
 
     // Handle incoming "Share to Unique DL" links or phone numbers from other apps
-    LaunchedEffect(pendingSharedText) {
+    LaunchedEffect(pendingSharedText, showSplash, currentRoute != null) {
         val shared = pendingSharedText?.trim() ?: return@LaunchedEffect
-        showSplash = false
+        if (showSplash) {
+            showSplash = false
+            return@LaunchedEffect
+        }
+        if (currentRoute == null) return@LaunchedEffect
         val extractedUrl = ResponseParser.extractFirstUrl(shared)
         val detectedTool = ResponseParser.detectToolFromUrl(extractedUrl ?: shared)
         if (detectedTool != null) {
@@ -268,8 +280,16 @@ private fun UniqueDlApp(
         onConsumeSharedText()
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(if (showSplash) Color(0xFF0A0B0E) else MaterialTheme.colorScheme.background)
+    ) {
+        AnimatedVisibility(
+            visible = !showSplash,
+            enter = fadeIn(animationSpec = tween(220, easing = SmoothDecelEasing))
+        ) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useNavRail = maxWidth >= 720.dp
             // Hide bottom bar while typing in Chat so the composer sits flush right above the keyboard
             val showBottomBar = !useNavRail && isTopLevel && !(isOnChat && isImeVisible)
@@ -349,7 +369,6 @@ private fun UniqueDlApp(
                                 composable(TopLevelDestination.DOWNLOAD.route) {
                                     MasterDashboardScreen(
                                         uiState = uiState,
-                                        activeSecondsFlow = viewModel.activeSeconds,
                                         userDisplayName = userDisplayName,
                                         onToolClick = navigateToTool,
                                         onQuickDownload = { toolId, link ->
@@ -377,9 +396,11 @@ private fun UniqueDlApp(
                                                 launchSingleTop = true
                                             }
                                         },
-                                        onEditName = viewModel::openEditNameDialog,
-                                        onShareHistory = viewModel::openHistoryReportDialog,
-                                        onClearHistory = viewModel::clearHistory
+                                        onOpenVideoSplitter = {
+                                            navController.navigate(ROUTE_VIDEO_SPLITTER) {
+                                                launchSingleTop = true
+                                            }
+                                        }
                                     )
                                 }
 
@@ -574,10 +595,73 @@ private fun UniqueDlApp(
                                         onExportAudio = audioGapCutterViewModel::exportCleanedAudio
                                     )
                                 }
+
+                                composable(
+                                    route = ROUTE_VIDEO_SPLITTER,
+                                    enterTransition = {
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(230, easing = SmoothDecelEasing)
+                                        ) + fadeIn(animationSpec = tween(190, easing = SmoothDecelEasing))
+                                    },
+                                    exitTransition = {
+                                        fadeOut(animationSpec = tween(130, easing = SmoothDecelEasing))
+                                    },
+                                    popEnterTransition = {
+                                        fadeIn(animationSpec = tween(170, easing = SmoothDecelEasing))
+                                    },
+                                    popExitTransition = {
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(200, easing = SmoothDecelEasing)
+                                        ) + fadeOut(animationSpec = tween(150, easing = SmoothDecelEasing))
+                                    }
+                                ) {
+                                    VideoSplitterScreen(
+                                        uiState = videoSplitterUiState,
+                                        onBack = { navController.popBackStack() },
+                                        onPickVideoUri = videoSplitterViewModel::loadVideoUri,
+                                        onSelectPart = videoSplitterViewModel::selectPart,
+                                        onSelectSplitMode = videoSplitterViewModel::setSplitMode,
+                                        onCustomMinutesChange = videoSplitterViewModel::setCustomMinutes,
+                                        onToggleSilenceCut = videoSplitterViewModel::toggleSmartSilenceCut,
+                                        onToggleGlobalHook = videoSplitterViewModel::toggleGlobalHookIntro,
+                                        onSelectHookDuration = videoSplitterViewModel::setHookDurationSec,
+                                        onTogglePartHook = videoSplitterViewModel::togglePartHookEnabled,
+                                        onUpdatePartHookStart = videoSplitterViewModel::updatePartHookStartMs,
+                                        onSelectRatio = videoSplitterViewModel::selectFrameRatio,
+                                        onApplyPreset = videoSplitterViewModel::applyFramePreset,
+                                        onSelectFont = videoSplitterViewModel::selectFontStyle,
+                                        onSetTopBarColor = videoSplitterViewModel::setTopBarColor,
+                                        onSetBottomBarColor = videoSplitterViewModel::setBottomBarColor,
+                                        onSetTopTextColor = videoSplitterViewModel::setTopTextColor,
+                                        onSetBottomTextColor = videoSplitterViewModel::setBottomTextColor,
+                                        onSetBgStyle = videoSplitterViewModel::setBannerBgStyle,
+                                        onSetDividerStyle = videoSplitterViewModel::setDividerStyle,
+                                        onToggleOutline = videoSplitterViewModel::toggleTextOutline,
+                                        onTogglePartBadge = videoSplitterViewModel::togglePartBadge,
+                                        onSetTextScale = videoSplitterViewModel::setTextScale,
+                                        onSetVideoZoom = videoSplitterViewModel::setVideoZoom,
+                                        onSetWatermark = videoSplitterViewModel::setPageWatermark,
+                                        onSetWatermarkCorner = videoSplitterViewModel::setWatermarkCorner,
+                                        onToggleSyncText = videoSplitterViewModel::toggleSyncTextAcrossAllParts,
+                                        onUpdateTopText = videoSplitterViewModel::updateActiveTopText,
+                                        onUpdateBottomText = videoSplitterViewModel::updateActiveBottomText,
+                                        onUpdateBaseName = videoSplitterViewModel::updateOutputBaseName,
+                                        onSetPreviewPlayback = videoSplitterViewModel::setPreviewPlayback,
+                                        onAnalyzeActivePartAi = videoSplitterViewModel::analyzeActivePartWithAi,
+                                        onAnalyzeAllPartsAi = videoSplitterViewModel::analyzeAllPartsWithAi,
+                                        onExportSinglePart = videoSplitterViewModel::exportSinglePart,
+                                        onExportAllParts = videoSplitterViewModel::exportAllParts,
+                                        onCancelExport = videoSplitterViewModel::cancelExport,
+                                        onDismissError = videoSplitterViewModel::dismissError
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            }
             }
         }
 
@@ -588,7 +672,7 @@ private fun UniqueDlApp(
             )
         }
 
-        // Animated Obsidian-Emerald Splash Intro
+        // Animated Obsidian-Crimson Splash Intro rendered exclusively on cold start
         if (showSplash) {
             SplashIntroOverlay(
                 onFinished = { showSplash = false }
@@ -608,18 +692,7 @@ private fun UniqueDlApp(
         isDarkMode = isDarkMode,
         totalExecutions = uiState.totalExecutions,
         onDismiss = viewModel::closeDeveloperDialog,
-        onToggleDarkMode = viewModel::toggleDarkMode,
-        onOpenHistoryReport = viewModel::openHistoryReportDialog
-    )
-
-    HistoryReportDialog(
-        visible = uiState.showHistoryReportDialog,
-        isSending = uiState.isSendingReport,
-        statusMessage = uiState.reportStatusMessage,
-        succeeded = uiState.reportSucceeded,
-        buildPreview = viewModel::buildHistoryReportPreview,
-        onSend = viewModel::sendConfirmedHistoryReport,
-        onDismiss = viewModel::closeHistoryReportDialog
+        onToggleDarkMode = viewModel::toggleDarkMode
     )
 }
 

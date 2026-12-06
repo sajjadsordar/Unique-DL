@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
@@ -67,7 +68,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -82,7 +82,6 @@ import com.example.data.network.ResponseParser
 import com.example.ui.components.AnimatedSectionReveal
 import com.example.ui.components.PlatformLauncherIcon
 import com.example.ui.components.SaasCard
-import com.example.ui.components.UserProfileActivityCard
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.toolIconFor
 import com.example.ui.theme.BrandAmber
@@ -107,7 +106,6 @@ private data class LauncherPlatform(
 @Composable
 fun MasterDashboardScreen(
     uiState: MasterUiState,
-    activeSecondsFlow: StateFlow<Long>,
     userDisplayName: String? = null,
     onToolClick: (ApiToolId) -> Unit,
     onQuickDownload: (ApiToolId, String) -> Unit,
@@ -115,9 +113,7 @@ fun MasterDashboardScreen(
     onOpenNumberTab: () -> Unit = {},
     onOpenNewsCardStudio: () -> Unit = {},
     onOpenAudioGapCutter: () -> Unit = {},
-    onEditName: () -> Unit = {},
-    onShareHistory: () -> Unit = {},
-    onClearHistory: () -> Unit = {},
+    onOpenVideoSplitter: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -680,33 +676,20 @@ fun MasterDashboardScreen(
                             },
                             modifier = Modifier.testTag("home_open_audio_gap_cutter")
                         )
-                    }
-                }
-            }
 
-            // 4. User Profile & Activity Card
-            item(key = "profile_activity_card") {
-                AnimatedSectionReveal(delayMillis = 190) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        SectionLabel(text = "Profile & Activities")
-                        UserProfileActivityCard(
-                            userDisplayName = userDisplayName,
-                            totalExecutions = uiState.totalExecutions,
-                            aiChatCount = uiState.aiChatCount,
-                            activeSecondsFlow = activeSecondsFlow,
-                            lastActiveAtMillis = uiState.lastActiveAtMillis,
-                            toolUsageCounts = uiState.toolUsageCounts,
-                            recentRuns = uiState.recentRuns,
-                            onEditName = onEditName,
-                            onItemClick = { onToolClick(it.toolId) },
-                            onShareHistory = onShareHistory,
-                            onClearHistory = onClearHistory
+                        // Featured FB Movie Frame & Part Splitter Studio Card
+                        VideoSplitterPromoCard(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenVideoSplitter()
+                            },
+                            modifier = Modifier.testTag("home_open_video_splitter")
                         )
                     }
                 }
             }
 
-            // 5. Minimal Signature Credit
+            // 4. Minimal Signature Credit
             item(key = "footer") {
                 Text(
                     text = "Unique DL  •  Crafted by Sajjad Sordar",
@@ -988,6 +971,105 @@ private fun AudioGapCutterPromoCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = "Open Audio Gap Cutter",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoSplitterPromoCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SaasCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .bouncyClickable(onClick = onClick),
+        cornerRadius = 24.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFFB80F5E).copy(alpha = 0.16f),
+                            BrandAmber.copy(alpha = 0.08f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFFB80F5E), Color(0xFF0B5A52)))
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.ContentCut,
+                    contentDescription = "FB Movie Frame & Part Studio",
+                    tint = Color.White,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(
+                        text = "FB Movie Frame & Splitter",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = Color(0xFFB80F5E).copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "3–4m • Hook",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFEC4899),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "বড় ভিডিও ৩–৪ মি. পার্ট + সেরা হুক টিজার + উপর-নিচে বাংলা ফ্রেম",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Open FB Movie Frame & Part Studio",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )

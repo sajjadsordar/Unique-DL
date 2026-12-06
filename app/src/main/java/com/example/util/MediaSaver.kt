@@ -211,6 +211,69 @@ object MediaSaver {
         }
     }
 
+    /**
+     * Saves an exported MP4 video part directly into Movies/UniqueDL via zero-permission MediaStore
+     * so it appears immediately in the phone Gallery and Facebook upload picker.
+     */
+    suspend fun saveVideoFileToMovies(
+        context: Context,
+        sourceFile: java.io.File,
+        displayName: String
+    ): Uri? = withContext(Dispatchers.IO) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/UniqueDL")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+        }
+
+        val uri = runCatching {
+            resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        }.getOrNull() ?: return@withContext null
+
+        val copied = runCatching {
+            resolver.openOutputStream(uri)?.use { out ->
+                sourceFile.inputStream().use { input ->
+                    input.copyTo(out, bufferSize = 32 * 1024)
+                }
+                out.flush()
+                true
+            } ?: false
+        }.getOrDefault(false)
+
+        if (copied) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                }
+                runCatching { resolver.update(uri, doneValues, null, null) }
+            }
+            uri
+        } else {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
+    fun shareVideoUri(context: Context, uri: Uri, caption: String = "") {
+        runCatching {
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "video/mp4"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (caption.isNotBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, caption)
+                }
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share Video Part"))
+        }.onFailure {
+            Toast.makeText(context, "Unable to share video file", Toast.LENGTH_SHORT).show()
+        }
+    }
+
     fun shareText(context: Context, title: String, content: String) {
         runCatching {
             val intent = Intent(Intent.ACTION_SEND).apply {

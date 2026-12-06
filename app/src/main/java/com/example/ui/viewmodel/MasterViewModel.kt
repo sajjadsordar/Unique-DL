@@ -10,7 +10,6 @@ import com.example.data.model.RecentRunItem
 import com.example.data.model.ToolCategory
 import com.example.data.model.ToolExecutionState
 import com.example.data.network.MasterApiRepository
-import com.example.data.network.TelegramReportClient
 import com.example.data.prefs.AppPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -37,10 +36,6 @@ data class MasterUiState(
     val toolUsageCounts: Map<ApiToolId, Int> = emptyMap(),
     val showDeveloperDialog: Boolean = false,
     val showEditNameDialog: Boolean = false,
-    val showHistoryReportDialog: Boolean = false,
-    val isSendingReport: Boolean = false,
-    val reportStatusMessage: String? = null,
-    val reportSucceeded: Boolean = false,
     val totalExecutions: Int = 0,
     val aiChatCount: Int = 0,
     val lastActiveAtMillis: Long = 0L
@@ -50,7 +45,6 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
 
     private val preferences = AppPreferences(application.applicationContext)
     private val repository = MasterApiRepository()
-    private val telegramReportClient = TelegramReportClient()
 
     val isDarkMode: StateFlow<Boolean> = preferences.isDarkMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
@@ -115,85 +109,6 @@ class MasterViewModel(application: Application) : AndroidViewModel(application) 
 
     fun closeEditNameDialog() {
         _uiState.update { it.copy(showEditNameDialog = false) }
-    }
-
-    fun openHistoryReportDialog() {
-        _uiState.update {
-            it.copy(
-                showDeveloperDialog = false,
-                showHistoryReportDialog = true,
-                reportStatusMessage = null,
-                reportSucceeded = false
-            )
-        }
-    }
-
-    fun closeHistoryReportDialog() {
-        _uiState.update {
-            it.copy(
-                showHistoryReportDialog = false,
-                reportStatusMessage = null,
-                reportSucceeded = false
-            )
-        }
-    }
-
-    fun buildHistoryReportPreview(note: String): String {
-        val userName = (_displayNameState.value as? DisplayNameState.Saved)?.name
-        val state = _uiState.value
-        return telegramReportClient.buildPreviewText(
-            userDisplayName = userName,
-            recentRuns = state.recentRuns,
-            optionalNote = note,
-            totalActiveSeconds = _activeSeconds.value,
-            aiChatCount = state.aiChatCount
-        )
-    }
-
-    fun sendConfirmedHistoryReport(note: String) {
-        if (_uiState.value.isSendingReport) return
-        val userName = (_displayNameState.value as? DisplayNameState.Saved)?.name
-        val state = _uiState.value
-        val activeSecondsSnapshot = _activeSeconds.value
-
-        _uiState.update {
-            it.copy(
-                isSendingReport = true,
-                reportStatusMessage = null,
-                reportSucceeded = false
-            )
-        }
-
-        viewModelScope.launch {
-            val result = telegramReportClient.sendHistoryReport(
-                userDisplayName = userName,
-                recentRuns = state.recentRuns,
-                optionalNote = note,
-                totalActiveSeconds = activeSecondsSnapshot,
-                aiChatCount = state.aiChatCount
-            )
-            result.fold(
-                onSuccess = {
-                    _uiState.update {
-                        it.copy(
-                            isSendingReport = false,
-                            reportSucceeded = true,
-                            reportStatusMessage = "History report sent to Telegram successfully."
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isSendingReport = false,
-                            reportSucceeded = false,
-                            reportStatusMessage = err.localizedMessage
-                                ?: "Failed to send report. Check network and Telegram Secrets."
-                        )
-                    }
-                }
-            )
-        }
     }
 
     fun onForegroundSecondTick() {

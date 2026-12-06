@@ -652,6 +652,127 @@ class GeminiDirectClient {
         }.getOrNull()
     }
 
+    /**
+     * Analyzes a 6-frame timestamped storyboard JPEG of a video part plus its audio drama peaks
+     * using Gemini Vision to pick the strongest 6-10s Facebook Hook scene and viral Bengali Top/Bottom headlines.
+     */
+    suspend fun analyzeVideoPartHook(
+        contactSheetJpeg: ByteArray,
+        partIndex: Int,
+        totalParts: Int,
+        partStartSec: Double,
+        partEndSec: Double,
+        audioPeakSec: Double,
+        movieHint: String = ""
+    ): com.example.data.model.AiPartHookSuggestion = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (!hasValidApiKey()) {
+            throw GeminiHttpException(401, "GEMINI_API_KEY is not configured.")
+        }
+
+        val imageB64 = Base64.encodeToString(contactSheetJpeg, Base64.NO_WRAP)
+        val systemPrompt = """
+            You are a viral Bangladeshi Facebook Movie Explanation editor.
+            You receive a 3x2 contact sheet of 6 video frames from Part $partIndex of $totalParts of a movie recap video.
+            Each frame has a yellow timestamp label (MM:SS) in its corner.
+            Your job:
+            1. Pick the single most dramatic, suspenseful, emotional, or curiosity-inducing scene timestamp (hookStartSec, in total seconds within [$partStartSec, ${(partEndSec - 8.0).coerceAtLeast(partStartSec)}]) that works best as an opening 6-10 second Facebook Hook Teaser.
+               Audio drama peak is around ${audioPeakSec.toInt()}s; prefer strong visual tension/faces/action.
+            2. Write a short natural Bengali reason (hookReasonBn, max 12 words) explaining why audiences will stop scrolling at this scene.
+            3. Write a punchy viral Facebook TOP bar Bengali headline (topHeadlineBn, 4 to 7 Bengali words, suspenseful setup like "রহস্যময় এই শহরে একবার ঢুকলে" or "মেয়েটি জানতেই পারেনি—যে প্রতিবেশীকে").
+            4. Write a matching viral Facebook BOTTOM bar Bengali punchline (bottomHeadlineBn, 4 to 7 Bengali words, dramatic cliffhanger like "জীবন নিয়ে বের হওয়া অসম্ভব!" or "একদিনেই হয়ে যায় কোটিপতি! কিন্তু তারপর...").
+            Respond ONLY with valid JSON:
+            {"hookStartSec": 125.0, "hookReasonBn": "...", "topHeadlineBn": "...", "bottomHeadlineBn": "..."}
+        """.trimIndent()
+
+        val userPrompt = buildString {
+            append("Analyze this 6-frame storyboard for Part $partIndex/$totalParts ")
+            append("(time range ${partStartSec.toInt()}s to ${partEndSec.toInt()}s, audio drama peak ~${audioPeakSec.toInt()}s).")
+            if (movieHint.isNotBlank()) {
+                append(" Video context: $movieHint.")
+            }
+            append(" Return strict JSON only.")
+        }
+
+        val partsArray = JSONArray().apply {
+            put(
+                JSONObject().put(
+                    "inline_data",
+                    JSONObject().apply {
+                        put("mime_type", "image/jpeg")
+                        put("data", imageB64)
+                    }
+                )
+            )
+            put(JSONObject().put("text", userPrompt))
+        }
+
+        val payload = JSONObject().apply {
+            put(
+                "system_instruction",
+                JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemPrompt)))
+            )
+            put(
+                "contents",
+                JSONArray().put(
+                    JSONObject().apply {
+                        put("role", "user")
+                        put("parts", partsArray)
+                    }
+                )
+            )
+            put(
+                "generationConfig",
+                JSONObject().apply {
+                    put("temperature", 0.65)
+                    put("maxOutputTokens", 512)
+                    put("responseMimeType", "application/json")
+                }
+            )
+        }
+
+        var lastError: Throwable? = null
+        val modelsToTry = TEXT_MODELS.map { it.first }.toMutableList()
+        for (modelName in modelsToTry) {
+            try {
+                val req = Request.Builder()
+                    .url("$BASE_URL/$modelName:generateContent")
+                    .header("Content-Type", "application/json")
+                    .header("x-goog-api-key", apiKey)
+                    .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
+                    .build()
+
+                client.newCall(req).awaitResponse().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw GeminiHttpException(resp.code, extractApiErrorMessage(raw, resp.code))
+                    }
+                    val text = extractTextFromChunk(raw).orEmpty()
+                        .trim()
+                        .removePrefix("```json")
+                        .removePrefix("```")
+                        .removeSuffix("```")
+                        .trim()
+                    val obj = JSONObject(text)
+                    val maxAllowed = (partEndSec - 6.0).coerceAtLeast(partStartSec)
+                    val parsedSec = obj.optDouble("hookStartSec", audioPeakSec)
+                        .coerceIn(partStartSec, maxAllowed)
+                    return@withContext com.example.data.model.AiPartHookSuggestion(
+                        hookStartSec = parsedSec,
+                        hookReasonBn = obj.optString("hookReasonBn", "").trim()
+                            .ifEmpty { "AI দৃশ্য ও সাসপেন্স বিশ্লেষণে সেরা হুক" },
+                        topHeadlineBn = obj.optString("topHeadlineBn", "").trim(),
+                        bottomHeadlineBn = obj.optString("bottomHeadlineBn", "").trim()
+                    )
+                }
+            } catch (t: Throwable) {
+                lastError = t
+                if (t is GeminiHttpException && t.statusCode == 401) throw t
+            }
+        }
+        throw lastError ?: IOException("AI Hook analysis failed.")
+    }
+
     private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
         cont.invokeOnCancellation {
             runCatching { cancel() }

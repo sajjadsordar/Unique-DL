@@ -52,11 +52,11 @@ fun SplashIntroOverlay(
     onFinished: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val logoScale = remember { Animatable(0.76f) }
-    val logoAlpha = remember { Animatable(0f) }
+    val logoScale = remember { Animatable(0.84f) }
+    val logoAlpha = remember { Animatable(0.25f) }
     val haloProgress = remember { Animatable(0.35f) }
     val textAlpha = remember { Animatable(0f) }
-    val textOffsetY = remember { Animatable(18f) }
+    val textOffsetY = remember { Animatable(14f) }
     val overlayAlpha = remember { Animatable(1f) }
 
     val splashGradient = remember {
@@ -66,19 +66,19 @@ fun SplashIntroOverlay(
     }
 
     LaunchedEffect(Unit) {
-        launch { logoAlpha.animateTo(1f, tween(240, easing = FastOutSlowInEasing)) }
+        launch { logoAlpha.animateTo(1f, tween(220, easing = FastOutSlowInEasing)) }
         launch {
             logoScale.animateTo(
                 1f,
-                spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+                spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)
             )
         }
         launch {
-            haloProgress.animateTo(1.25f, tween(780, easing = FastOutSlowInEasing))
+            haloProgress.animateTo(1.25f, tween(760, easing = FastOutSlowInEasing))
         }
         launch {
-            delay(110L)
-            launch { textAlpha.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
+            delay(90L)
+            launch { textAlpha.animateTo(1f, tween(260, easing = FastOutSlowInEasing)) }
             launch {
                 textOffsetY.animateTo(
                     0f,
@@ -86,14 +86,15 @@ fun SplashIntroOverlay(
                 )
             }
         }
-        delay(860L)
-        overlayAlpha.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+        delay(840L)
+        overlayAlpha.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
         onFinished()
     }
 
     Box(
         modifier = modifier
             .fillMaxSize()
+            .background(Color(0xFF0A0B0E))
             .graphicsLayer { alpha = overlayAlpha.value }
             .background(splashGradient)
             .testTag("splash_intro_overlay"),
@@ -191,7 +192,7 @@ fun SplashIntroOverlay(
                     color = Color.White.copy(alpha = 0.10f)
                 ) {
                     Text(
-                        text = "Media Saver  •  AI Chat  •  Lookup",
+                        text = "Media Saver  •  Postcards  •  Audio Studio",
                         style = MaterialTheme.typography.labelMedium,
                         color = Color(0xFFFFD6DA),
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp)
