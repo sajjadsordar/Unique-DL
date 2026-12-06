@@ -95,6 +95,7 @@ import com.example.data.model.VideoFramePreset
 import com.example.data.model.VideoFrameRatio
 import com.example.data.model.VideoPartPlan
 import com.example.data.model.VideoSplitMode
+import com.example.data.model.ViralBengaliHooks
 import com.example.data.model.WatermarkCorner
 import com.example.ui.components.SaasCard
 import com.example.ui.theme.BrandAmber
@@ -124,6 +125,9 @@ fun VideoSplitterScreen(
     onSelectRatio: (VideoFrameRatio) -> Unit,
     onApplyPreset: (VideoFramePreset) -> Unit,
     onSelectFont: (NewsCardFontStyle) -> Unit,
+    onImportCustomFontUri: (Uri) -> Unit,
+    onSelectCustomFont: (String) -> Unit,
+    onDeleteCustomFont: (String) -> Unit,
     onSetTopBarColor: (Int) -> Unit,
     onSetBottomBarColor: (Int) -> Unit,
     onSetTopTextColor: (Int) -> Unit,
@@ -132,6 +136,7 @@ fun VideoSplitterScreen(
     onSetDividerStyle: (FrameDividerStyle) -> Unit,
     onToggleOutline: (Boolean) -> Unit,
     onTogglePartBadge: (Boolean) -> Unit,
+    onSetBarHeightScale: (Float) -> Unit,
     onSetTextScale: (Float) -> Unit,
     onSetVideoZoom: (Float) -> Unit,
     onSetWatermark: (String) -> Unit,
@@ -139,6 +144,7 @@ fun VideoSplitterScreen(
     onToggleSyncText: (Boolean) -> Unit,
     onUpdateTopText: (String) -> Unit,
     onUpdateBottomText: (String) -> Unit,
+    onApplyViralHookTemplate: (String, String) -> Unit,
     onUpdateBaseName: (String) -> Unit,
     onSetPreviewPlayback: (Boolean, Boolean) -> Unit,
     onAnalyzeActivePartAi: () -> Unit,
@@ -178,6 +184,21 @@ fun VideoSplitterScreen(
 
     fun launchVideoPicker() {
         localVideoPicker.launch(arrayOf("video/*"))
+    }
+
+    // Zero-permission local .TTF / .OTF Bengali Font Picker
+    val customFontPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportCustomFontUri(uri)
+        }
+    }
+
+    fun launchCustomFontPicker() {
+        customFontPicker.launch(
+            arrayOf("font/*", "application/x-font-ttf", "application/x-font-otf", "application/octet-stream", "*/*")
+        )
     }
 
     fun shareSavedPart(part: VideoPartPlan) {
@@ -413,6 +434,31 @@ fun VideoSplitterScreen(
                                         .testTag("bottom_bengali_text_input")
                                 )
 
+                                // Quick 1-Tap Viral Bengali Hook Templates
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    ViralBengaliHooks.templates.forEachIndexed { idx, (topLine, bottomLine) ->
+                                        Surface(
+                                            onClick = { onApplyViralHookTemplate(topLine, bottomLine) },
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.testTag("viral_hook_chip_$idx")
+                                        ) {
+                                            Text(
+                                                text = topLine.take(22) + "…",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
                                 Button(
                                     onClick = onAnalyzeActivePartAi,
                                     enabled = !uiState.isAiAnalyzingHooks,
@@ -525,6 +571,9 @@ fun VideoSplitterScreen(
                                 onSelectRatio = onSelectRatio,
                                 onApplyPreset = onApplyPreset,
                                 onSelectFont = onSelectFont,
+                                onImportCustomFontClick = { launchCustomFontPicker() },
+                                onSelectCustomFont = onSelectCustomFont,
+                                onDeleteCustomFont = onDeleteCustomFont,
                                 onSetTopBarColor = onSetTopBarColor,
                                 onSetBottomBarColor = onSetBottomBarColor,
                                 onSetTopTextColor = onSetTopTextColor,
@@ -533,6 +582,7 @@ fun VideoSplitterScreen(
                                 onSetDividerStyle = onSetDividerStyle,
                                 onToggleOutline = onToggleOutline,
                                 onTogglePartBadge = onTogglePartBadge,
+                                onSetBarHeightScale = onSetBarHeightScale,
                                 onSetTextScale = onSetTextScale,
                                 onSetVideoZoom = onSetVideoZoom,
                                 onSetWatermark = onSetWatermark,
@@ -600,8 +650,8 @@ private fun EmptyVideoPickerHero(
             // Live sample preview of the Facebook Movie Explanation Framed Card
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(0.76f)
-                    .aspectRatio(1f)
+                    .fillMaxWidth(0.86f)
+                    .aspectRatio(1080f / 864f)
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color(0xFF141824))
                     .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(18.dp)),
@@ -683,10 +733,11 @@ private fun LiveFacebookFramePreviewStage(
     val style = uiState.frameStyle
 
     val previewAspect = when (style.ratio) {
+        VideoFrameRatio.VIRAL_FB_5_4 -> 1080f / 864f
         VideoFrameRatio.SQUARE_1_1 -> 1f
         VideoFrameRatio.PORTRAIT_4_5 -> 0.8f
         VideoFrameRatio.REELS_9_16 -> 0.5625f
-        VideoFrameRatio.ORIGINAL_NO_FRAME -> 16f / 9f
+        VideoFrameRatio.ORIGINAL_NO_FRAME -> uiState.effectiveSourceAspect
     }
 
     SaasCard(cornerRadius = 24.dp) {
@@ -697,55 +748,70 @@ private fun LiveFacebookFramePreviewStage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Live Framed Preview Box
+            // Live Framed Preview Box — matches Media3 Presentation(LAYOUT_SCALE_TO_FIT) + Flush Slim Bars
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(if (style.ratio == VideoFrameRatio.REELS_9_16) 0.62f else 0.92f)
+                    .fillMaxWidth(
+                        when (style.ratio) {
+                            VideoFrameRatio.REELS_9_16 -> 0.62f
+                            VideoFrameRatio.PORTRAIT_4_5 -> 0.84f
+                            else -> 0.96f
+                        }
+                    )
                     .aspectRatio(previewAspect)
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color.Black),
                 contentAlignment = Alignment.Center
             ) {
-                if (uiState.isPreviewPlaying) {
-                    val clipStart = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
-                        activePart.hookStartMs
-                    } else {
-                        activePart.startMs
-                    }
-                    val clipEnd = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
-                        (activePart.hookStartMs + activePart.hookDurationMs).coerceAtMost(activePart.endMs)
-                    } else {
-                        activePart.endMs
-                    }
-                    ClipPreviewExoPlayer(
-                        uri = sourceUri,
-                        startMs = clipStart,
-                        endMs = clipEnd,
-                        zoom = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom,
-                        onEnded = { onTogglePlay(false, false) },
-                        modifier = Modifier.matchParentSize()
-                    )
-                } else {
-                    if (!activePart.thumbnailPath.isNullOrBlank()) {
-                        AsyncImage(
-                            model = File(activePart.thumbnailPath),
-                            contentDescription = "Active part preview frame",
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val z = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom
-                                    scaleX = z
-                                    scaleY = z
-                                }
+                // Exact centered video viewport box so zoomed video stays neatly clipped behind the flush slim bars
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(uiState.effectiveSourceAspect)
+                        .clip(RoundedCornerShape(0.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (uiState.isPreviewPlaying) {
+                        val clipStart = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
+                            activePart.hookStartMs
+                        } else {
+                            activePart.startMs
+                        }
+                        val clipEnd = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
+                            (activePart.hookStartMs + activePart.hookDurationMs).coerceAtMost(activePart.endMs)
+                        } else {
+                            activePart.endMs
+                        }
+                        ClipPreviewExoPlayer(
+                            uri = sourceUri,
+                            startMs = clipStart,
+                            endMs = clipEnd,
+                            zoom = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom,
+                            onEnded = { onTogglePlay(false, false) },
+                            modifier = Modifier.matchParentSize()
                         )
                     } else {
-                        Icon(
-                            imageVector = Icons.Rounded.MovieCreation,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.45f),
-                            modifier = Modifier.size(48.dp)
-                        )
+                        if (!activePart.thumbnailPath.isNullOrBlank()) {
+                            AsyncImage(
+                                model = File(activePart.thumbnailPath),
+                                contentDescription = "Active part preview frame",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val z = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom
+                                        scaleX = z
+                                        scaleY = z
+                                    }
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.MovieCreation,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = 0.45f),
+                                modifier = Modifier.size(48.dp)
+                            )
+                        }
                     }
                 }
 

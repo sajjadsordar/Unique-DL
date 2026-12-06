@@ -773,6 +773,135 @@ class GeminiDirectClient {
         throw lastError ?: IOException("AI Hook analysis failed.")
     }
 
+    /**
+     * Analyzes a numbered list of Bengali movie-explanation sentences and returns the smoothest
+     * scene/time-transition cut start indices so each part lasts ~2:00–2:35 (strictly under 2:40)
+     * and any slight AI TTS voice tone change between parts goes completely unnoticed.
+     */
+    suspend fun suggestBengaliScriptCutIndices(
+        sentences: List<com.example.util.ScriptSentence>,
+        pace: com.example.util.VoicePacePreset,
+        maxAllowedSeconds: Int = 160
+    ): List<com.example.util.AiCutDecision> = withContext(Dispatchers.IO) {
+        val apiKey = BuildConfig.GEMINI_API_KEY.trim()
+        if (!hasValidApiKey()) {
+            throw GeminiHttpException(
+                statusCode = 401,
+                message = "GEMINI_API_KEY সেট করা নেই। অফলাইন স্মার্ট স্প্লিট ব্যবহার করুন অথবা Secrets-এ কী যোগ করুন।"
+            )
+        }
+
+        val safeMax = maxAllowedSeconds.coerceIn(135, 165)
+        val systemPrompt = """
+            You are an expert Bangladeshi YouTube Movie Explanation script editor preparing parts for Google AI Studio TTS voiceover.
+            You will receive numbered Bengali sentences with their estimated speech duration in seconds [idx | Xs | P?].
+            ("P" means a new paragraph starts at this sentence).
+
+            Goal:
+            Choose the sentence indices where Part 2, Part 3, Part 4... should START so that:
+            1. Each part is ideally around 120 seconds (2:00), and may stretch between 100s and ${safeMax}s (NEVER over ${safeMax}s, NEVER near 3:00!).
+            2. CRITICAL: Start each new part at a natural story/scene/time transition where a tiny voice tone shift feels 100% natural to listeners — for example starting with phrases like "এরপর", "কিছুক্ষণ পর", "পরের দিন", "অন্যদিকে", "এদিকে", "তারপর", "হঠাৎ", "পরের দৃশ্যে", "সকালে", "রাতে", "একদিন", "অবশেষে", or a clear shift in scene, location, time, or character focus.
+            3. NEVER start a new part in the middle of an active back-and-forth dialogue or continuous action beat if a cleaner scene transition exists within 100s..${safeMax}s.
+            4. Do NOT include index 0 (Part 1 always starts at 0).
+
+            Respond ONLY with valid JSON:
+            {"cuts":[{"startIndex":18,"reasonBn":"নতুন দৃশ্য ও সময় পরিবর্তন ('কিছুক্ষণ পর')"},{"startIndex":37,"reasonBn":"অন্য চরিত্রের দৃশ্যে পরিবর্তন ('অন্যদিকে')"}]}
+        """.trimIndent()
+
+        // Build compact indexed manifest so even 25-minute scripts fit comfortably in prompt budget
+        val manifest = buildString {
+            var cumSec = 0.0
+            for (s in sentences) {
+                val sec = com.example.util.ScriptSplitterEngine.estimateSentenceSeconds(s, pace)
+                cumSec += sec
+                val snippet = if (s.text.length > 95) {
+                    s.text.take(65) + " … " + s.text.takeLast(24)
+                } else {
+                    s.text
+                }
+                val pFlag = if (s.startsNewParagraph) "|P" else ""
+                append("[${s.index}|${sec.toInt()}s|@${cumSec.toInt()}s$pFlag] $snippet\n")
+            }
+        }
+
+        val prompt = "Target per part: ~120s (range 100s..${safeMax}s, STRICT MAX ${safeMax}s). Total sentences: ${sentences.size}.\n\n$manifest"
+
+        val modelsToTry = TEXT_MODELS.toMutableList()
+        var lastError: Throwable? = null
+        var discoveredAdded = false
+        var idx = 0
+
+        while (idx < modelsToTry.size) {
+            val (modelName, thinkingLevel) = modelsToTry[idx]
+            idx++
+            try {
+                val rawJson = executeJsonGenerateContent(
+                    apiKey = apiKey,
+                    modelName = modelName,
+                    systemInstruction = systemPrompt,
+                    prompt = prompt,
+                    thinkingLevel = thinkingLevel
+                )
+                return@withContext parseAiScriptCutDecisions(rawJson, sentences.size)
+            } catch (e: GeminiHttpException) {
+                lastError = e
+                if (e.statusCode == 400 && thinkingLevel != null) {
+                    try {
+                        val rawJson = executeJsonGenerateContent(
+                            apiKey = apiKey,
+                            modelName = modelName,
+                            systemInstruction = systemPrompt,
+                            prompt = prompt,
+                            thinkingLevel = null
+                        )
+                        return@withContext parseAiScriptCutDecisions(rawJson, sentences.size)
+                    } catch (retryErr: Throwable) {
+                        lastError = retryErr
+                    }
+                }
+                if (e.statusCode == 404 && !discoveredAdded) {
+                    discoveredAdded = true
+                    val discovered = discoverFallbackFlashModel()
+                    if (!discovered.isNullOrBlank() && modelsToTry.none { it.first == discovered }) {
+                        modelsToTry.add(discovered to null)
+                    }
+                }
+                if (e.statusCode == 401 || e.statusCode == 403) throw e
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+
+        throw lastError ?: IOException("AI সিন-কাট বিশ্লেষণ ব্যর্থ হয়েছে।")
+    }
+
+    private fun parseAiScriptCutDecisions(
+        rawText: String,
+        sentenceCount: Int
+    ): List<com.example.util.AiCutDecision> {
+        val cleaned = rawText
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        val slice = if (start >= 0 && end > start) cleaned.substring(start, end + 1) else cleaned
+        val root = JSONObject(slice)
+        val arr = root.optJSONArray("cuts") ?: return emptyList()
+        val out = mutableListOf<com.example.util.AiCutDecision>()
+        for (i in 0 until arr.length()) {
+            val item = arr.optJSONObject(i) ?: continue
+            val cutIdx = item.optInt("startIndex", -1)
+            if (cutIdx in 1 until sentenceCount) {
+                val reason = item.optString("reasonBn", "").trim()
+                    .ifEmpty { "গল্পের নতুন দৃশ্য থেকে স্মুথ শুরু" }
+                out.add(com.example.util.AiCutDecision(cutIdx, reason))
+            }
+        }
+        return out.distinctBy { it.startSentenceIndex }.sortedBy { it.startSentenceIndex }
+    }
+
     private suspend fun Call.awaitResponse(): Response = suspendCancellableCoroutine { cont ->
         cont.invokeOnCancellation {
             runCatching { cancel() }

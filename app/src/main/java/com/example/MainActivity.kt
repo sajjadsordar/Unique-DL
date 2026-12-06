@@ -107,6 +107,7 @@ import com.example.ui.screens.AudioGapCutterScreen
 import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NewsCardStudioScreen
 import com.example.ui.screens.NumberLookupHubScreen
+import com.example.ui.screens.ScriptSplitterScreen
 import com.example.ui.screens.ToolDetailScreen
 import com.example.ui.screens.VideoSplitterScreen
 import com.example.ui.screens.YouTubeHubScreen
@@ -116,6 +117,7 @@ import com.example.ui.viewmodel.AudioGapCutterViewModel
 import com.example.ui.viewmodel.DisplayNameState
 import com.example.ui.viewmodel.MasterViewModel
 import com.example.ui.viewmodel.NewsCardViewModel
+import com.example.ui.viewmodel.ScriptSplitterViewModel
 import com.example.ui.viewmodel.VideoSplitterViewModel
 import com.example.util.MediaSaver
 
@@ -134,6 +136,7 @@ class MainActivity : ComponentActivity() {
             val newsCardViewModel: NewsCardViewModel = viewModel()
             val audioGapCutterViewModel: AudioGapCutterViewModel = viewModel()
             val videoSplitterViewModel: VideoSplitterViewModel = viewModel()
+            val scriptSplitterViewModel: ScriptSplitterViewModel = viewModel()
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
             SRMasterKitTheme(darkTheme = isDarkMode) {
@@ -143,6 +146,7 @@ class MainActivity : ComponentActivity() {
                     newsCardViewModel = newsCardViewModel,
                     audioGapCutterViewModel = audioGapCutterViewModel,
                     videoSplitterViewModel = videoSplitterViewModel,
+                    scriptSplitterViewModel = scriptSplitterViewModel,
                     pendingSharedText = pendingSharedText,
                     onConsumeSharedText = { pendingSharedText = null }
                 )
@@ -179,6 +183,7 @@ private const val ROUTE_TOOL_DETAIL = "tool/{toolKey}"
 private const val ROUTE_NEWS_CARD_STUDIO = "news_card_studio"
 private const val ROUTE_AUDIO_GAP_CUTTER = "audio_gap_cutter"
 private const val ROUTE_VIDEO_SPLITTER = "video_splitter_studio"
+private const val ROUTE_SCRIPT_SPLITTER = "script_splitter_studio"
 
 @Composable
 private fun UniqueDlApp(
@@ -187,6 +192,7 @@ private fun UniqueDlApp(
     newsCardViewModel: NewsCardViewModel,
     audioGapCutterViewModel: AudioGapCutterViewModel,
     videoSplitterViewModel: VideoSplitterViewModel,
+    scriptSplitterViewModel: ScriptSplitterViewModel,
     pendingSharedText: String? = null,
     onConsumeSharedText: () -> Unit = {}
 ) {
@@ -197,6 +203,7 @@ private fun UniqueDlApp(
     val newsCardUiState by newsCardViewModel.uiState.collectAsStateWithLifecycle()
     val audioCutterUiState by audioGapCutterViewModel.uiState.collectAsStateWithLifecycle()
     val videoSplitterUiState by videoSplitterViewModel.uiState.collectAsStateWithLifecycle()
+    val scriptSplitterUiState by scriptSplitterViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(pendingSharedText.isNullOrBlank()) }
@@ -398,6 +405,11 @@ private fun UniqueDlApp(
                                         },
                                         onOpenVideoSplitter = {
                                             navController.navigate(ROUTE_VIDEO_SPLITTER) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onOpenScriptSplitter = {
+                                            navController.navigate(ROUTE_SCRIPT_SPLITTER) {
                                                 launchSingleTop = true
                                             }
                                         }
@@ -632,6 +644,9 @@ private fun UniqueDlApp(
                                         onSelectRatio = videoSplitterViewModel::selectFrameRatio,
                                         onApplyPreset = videoSplitterViewModel::applyFramePreset,
                                         onSelectFont = videoSplitterViewModel::selectFontStyle,
+                                        onImportCustomFontUri = videoSplitterViewModel::importCustomFontUri,
+                                        onSelectCustomFont = videoSplitterViewModel::selectCustomFont,
+                                        onDeleteCustomFont = videoSplitterViewModel::deleteCustomFont,
                                         onSetTopBarColor = videoSplitterViewModel::setTopBarColor,
                                         onSetBottomBarColor = videoSplitterViewModel::setBottomBarColor,
                                         onSetTopTextColor = videoSplitterViewModel::setTopTextColor,
@@ -640,6 +655,7 @@ private fun UniqueDlApp(
                                         onSetDividerStyle = videoSplitterViewModel::setDividerStyle,
                                         onToggleOutline = videoSplitterViewModel::toggleTextOutline,
                                         onTogglePartBadge = videoSplitterViewModel::togglePartBadge,
+                                        onSetBarHeightScale = videoSplitterViewModel::setBarHeightScale,
                                         onSetTextScale = videoSplitterViewModel::setTextScale,
                                         onSetVideoZoom = videoSplitterViewModel::setVideoZoom,
                                         onSetWatermark = videoSplitterViewModel::setPageWatermark,
@@ -647,6 +663,7 @@ private fun UniqueDlApp(
                                         onToggleSyncText = videoSplitterViewModel::toggleSyncTextAcrossAllParts,
                                         onUpdateTopText = videoSplitterViewModel::updateActiveTopText,
                                         onUpdateBottomText = videoSplitterViewModel::updateActiveBottomText,
+                                        onApplyViralHookTemplate = videoSplitterViewModel::applyViralHookTemplate,
                                         onUpdateBaseName = videoSplitterViewModel::updateOutputBaseName,
                                         onSetPreviewPlayback = videoSplitterViewModel::setPreviewPlayback,
                                         onAnalyzeActivePartAi = videoSplitterViewModel::analyzeActivePartWithAi,
@@ -655,6 +672,51 @@ private fun UniqueDlApp(
                                         onExportAllParts = videoSplitterViewModel::exportAllParts,
                                         onCancelExport = videoSplitterViewModel::cancelExport,
                                         onDismissError = videoSplitterViewModel::dismissError
+                                    )
+                                }
+
+                                composable(
+                                    route = ROUTE_SCRIPT_SPLITTER,
+                                    enterTransition = {
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(230, easing = SmoothDecelEasing)
+                                        ) + fadeIn(animationSpec = tween(190, easing = SmoothDecelEasing))
+                                    },
+                                    exitTransition = {
+                                        fadeOut(animationSpec = tween(130, easing = SmoothDecelEasing))
+                                    },
+                                    popEnterTransition = {
+                                        fadeIn(animationSpec = tween(170, easing = SmoothDecelEasing))
+                                    },
+                                    popExitTransition = {
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(200, easing = SmoothDecelEasing)
+                                        ) + fadeOut(animationSpec = tween(150, easing = SmoothDecelEasing))
+                                    }
+                                ) {
+                                    ScriptSplitterScreen(
+                                        uiState = scriptSplitterUiState,
+                                        onBack = { navController.popBackStack() },
+                                        onRawScriptChange = scriptSplitterViewModel::updateRawScript,
+                                        onPasteAndSplit = scriptSplitterViewModel::pasteFromClipboardAndSplit,
+                                        onClearAll = scriptSplitterViewModel::clearAll,
+                                        onSplitOffline = { scriptSplitterViewModel.splitScriptOffline() },
+                                        onOptimizeWithAi = scriptSplitterViewModel::optimizeCutsWithAi,
+                                        onSelectPace = scriptSplitterViewModel::selectVoicePace,
+                                        onSelectMaxLimitSec = scriptSplitterViewModel::selectMaxLimitSeconds,
+                                        onSelectSpacingStyle = scriptSplitterViewModel::selectSpacingStyle,
+                                        onSelectHeaderStyle = scriptSplitterViewModel::selectHeaderStyle,
+                                        onToggleIncludeDuration = scriptSplitterViewModel::toggleIncludeDurationInHeader,
+                                        onCustomCueWordsChange = scriptSplitterViewModel::updateCustomCueWords,
+                                        onNudgePartBoundary = scriptSplitterViewModel::nudgePartStartBoundary,
+                                        onTogglePartDone = scriptSplitterViewModel::togglePartDone,
+                                        onCopyPart = scriptSplitterViewModel::copySinglePart,
+                                        onCopyAllForNotepad = scriptSplitterViewModel::copyAllForNotepad,
+                                        onShareAllForNotepad = scriptSplitterViewModel::shareAllForNotepad,
+                                        onSaveTxtToDownloads = scriptSplitterViewModel::saveTxtToDownloads,
+                                        onDismissError = scriptSplitterViewModel::dismissError
                                     )
                                 }
                             }

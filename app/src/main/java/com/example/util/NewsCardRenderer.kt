@@ -198,7 +198,7 @@ enum class NewsCardColorTheme(
 }
 
 /**
- * 6 locally bundled Bengali Google Fonts for live typography switching.
+ * 10 locally bundled Bengali Google Fonts for live typography switching.
  */
 enum class NewsCardFontStyle(
     val bengaliName: String,
@@ -206,11 +206,15 @@ enum class NewsCardFontStyle(
     @FontRes val fontRes: Int,
     val preferBoldHeadline: Boolean = true
 ) {
+    BALOO_DA_2("বালু দা বোল্ড", "Viral Chunky", R.font.baloo_da_2, true),
     HIND_SILIGURI("হিন্দ সিলিগুড়ি", "Clean Sans", R.font.hind_siliguri, true),
+    ANEK_BANGLA("অনেক বাংলা", "Modern Bold", R.font.anek_bangla, true),
+    NOTO_SANS("নোটো স্যান্স", "Sharp Bold", R.font.noto_sans_bengali, true),
     NOTO_SERIF("নোটো সেরিফ", "Classic Serif", R.font.noto_serif_bengali, true),
+    ALKATRA("আলকাতরা", "Thriller Style", R.font.alkatra, true),
+    ATMA("আত্মা ব্রাশ", "Brush Display", R.font.atma, true),
     TIRO_BANGLA("তিরো বাংলা", "Book Literary", R.font.tiro_bangla, false),
     GALADA("গালাদা", "Calligraphy", R.font.galada, false),
-    ANEK_BANGLA("অনেক বাংলা", "Modern Bold", R.font.anek_bangla, true),
     MINA("মিনা", "Soft Rounded", R.font.mina, true)
 }
 

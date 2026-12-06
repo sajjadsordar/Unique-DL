@@ -19,15 +19,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +89,9 @@ fun FrameAndStyleTabContent(
     onSelectRatio: (VideoFrameRatio) -> Unit,
     onApplyPreset: (VideoFramePreset) -> Unit,
     onSelectFont: (NewsCardFontStyle) -> Unit,
+    onImportCustomFontClick: () -> Unit,
+    onSelectCustomFont: (String) -> Unit,
+    onDeleteCustomFont: (String) -> Unit,
     onSetTopBarColor: (Int) -> Unit,
     onSetBottomBarColor: (Int) -> Unit,
     onSetTopTextColor: (Int) -> Unit,
@@ -93,6 +100,7 @@ fun FrameAndStyleTabContent(
     onSetDividerStyle: (FrameDividerStyle) -> Unit,
     onToggleOutline: (Boolean) -> Unit,
     onTogglePartBadge: (Boolean) -> Unit,
+    onSetBarHeightScale: (Float) -> Unit,
     onSetTextScale: (Float) -> Unit,
     onSetVideoZoom: (Float) -> Unit,
     onSetWatermark: (String) -> Unit,
@@ -166,7 +174,7 @@ fun FrameAndStyleTabContent(
                 }
             }
 
-            // 3. 6 Bundled Bengali Fonts Switcher
+            // 3. 10 Bundled Bengali Fonts (Live Preview) + Custom .TTF/.OTF Importer
             SaasCard(cornerRadius = 22.dp) {
                 Column(
                     modifier = Modifier
@@ -174,7 +182,81 @@ fun FrameAndStyleTabContent(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    SectionHeaderTitle("বাংলা ফন্ট (6টি প্রিমিয়াম ফন্ট)")
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SectionHeaderTitle("বাংলা ফন্ট (10টি ফন্ট + নিজের .TTF)")
+                        Surface(
+                            onClick = onImportCustomFontClick,
+                            shape = RoundedCornerShape(10.dp),
+                            color = BrandAmber.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, BrandAmber.copy(alpha = 0.45f)),
+                            modifier = Modifier.testTag("import_custom_font_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = "Import TTF Font", tint = BrandAmber, modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "নিজের ফন্ট",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandAmber
+                                )
+                            }
+                        }
+                    }
+
+                    // User's saved custom .ttf/.otf fonts (if any)
+                    if (uiState.customFonts.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            uiState.customFonts.forEach { custom ->
+                                val selected = style.customFontPath == custom.filePath
+                                Surface(
+                                    onClick = { onSelectCustomFont(custom.filePath) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (selected) BrandAmber else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (selected) Color.White.copy(alpha = 0.7f) else BrandAmber.copy(alpha = 0.35f)
+                                    )
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = custom.displayName,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (selected) Color.Black else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Icon(
+                                            imageVector = Icons.Rounded.Close,
+                                            contentDescription = "Delete custom font",
+                                            tint = if (selected) Color.Black.copy(alpha = 0.7f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .size(15.dp)
+                                                .clickable { onDeleteCustomFont(custom.filePath) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 10 Built-in Bengali Fonts rendered in their actual FontFamily!
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -182,12 +264,13 @@ fun FrameAndStyleTabContent(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         NewsCardFontStyle.entries.forEach { font ->
-                            val selected = style.fontStyle == font
+                            val selected = style.customFontPath == null && style.fontStyle == font
+                            val previewFamily = FontFamily(Font(font.fontRes))
                             Surface(
                                 onClick = { onSelectFont(font) },
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) BrandCrimson else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                border = if (selected) BorderStroke(1.5.dp, Color.White.copy(alpha = 0.5f)) else null,
+                                border = if (selected) BorderStroke(1.5.dp, Color.White.copy(alpha = 0.55f)) else null,
                                 modifier = Modifier.testTag("video_font_${font.name.lowercase()}")
                             ) {
                                 Column(
@@ -196,8 +279,9 @@ fun FrameAndStyleTabContent(
                                 ) {
                                     Text(
                                         text = font.bengaliName,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = previewFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (font.preferBoldHeadline) FontWeight.Bold else FontWeight.Normal,
                                         color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
@@ -343,6 +427,33 @@ fun FrameAndStyleTabContent(
                         Switch(
                             checked = style.showPartBadge,
                             onCheckedChange = onTogglePartBadge
+                        )
+                    }
+
+                    // Slim Bar Height Slider (chikon <-> medium <-> tall)
+                    Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("উপর-নিচের বার উচ্চতা (চিকন / বড়)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = when {
+                                    style.barHeightScale < 0.88f -> "খুব চিকন"
+                                    style.barHeightScale <= 1.12f -> "পারফেক্ট চিকন"
+                                    else -> "বড় বার"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = BrandCrimson,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Slider(
+                            value = style.barHeightScale,
+                            onValueChange = onSetBarHeightScale,
+                            valueRange = 0.72f..1.45f,
+                            colors = SliderDefaults.colors(thumbColor = BrandCrimson, activeTrackColor = BrandCrimson),
+                            modifier = Modifier.testTag("bar_height_slider")
                         )
                     }
 

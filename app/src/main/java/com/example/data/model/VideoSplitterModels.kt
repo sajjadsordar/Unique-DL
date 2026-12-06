@@ -11,41 +11,37 @@ enum class VideoFrameRatio(
     val label: String,
     val bengaliHint: String,
     val widthPx: Int,
-    val heightPx: Int,
-    val topBarFraction: Float,
-    val bottomBarFraction: Float
+    val heightPx: Int
 ) {
+    VIRAL_FB_5_4(
+        label = "FB Viral 5:4",
+        bengaliHint = "ফুটেজের গায়ে চিকন ফ্রেম",
+        widthPx = 1080,
+        heightPx = 864
+    ),
     SQUARE_1_1(
         label = "1:1 Square",
-        bengaliHint = "ফেসবুক ক্লাসিক ফ্রেম",
+        bengaliHint = "ফেসবুক স্কয়ার ফ্রেম",
         widthPx = 1080,
-        heightPx = 1080,
-        topBarFraction = 0.185f,
-        bottomBarFraction = 0.185f
+        heightPx = 1080
     ),
     PORTRAIT_4_5(
         label = "4:5 Feed",
         bengaliHint = "ফেসবুক লম্বা ফিড",
         widthPx = 1080,
-        heightPx = 1350,
-        topBarFraction = 0.21f,
-        bottomBarFraction = 0.21f
+        heightPx = 1350
     ),
     REELS_9_16(
         label = "9:16 Reels",
         bengaliHint = "রিলস ও শর্টস ফ্রেম",
         widthPx = 1080,
-        heightPx = 1920,
-        topBarFraction = 0.23f,
-        bottomBarFraction = 0.23f
+        heightPx = 1920
     ),
     ORIGINAL_NO_FRAME(
         label = "Original",
         bengaliHint = "ফ্রেম ছাড়া ক্লিন কাট",
         widthPx = 0,
-        heightPx = 0,
-        topBarFraction = 0f,
-        bottomBarFraction = 0f
+        heightPx = 0
     )
 }
 
@@ -227,8 +223,24 @@ object VideoFramePalettes {
     )
 }
 
+data class CustomFontItem(
+    val displayName: String,
+    val filePath: String
+)
+
+object ViralBengaliHooks {
+    val templates: List<Pair<String, String>> = listOf(
+        "রহস্যময় এই শহরে একবার ঢুকলে—" to "জীবন নিয়ে বের হওয়া অসম্ভব!",
+        "মেয়েটি জানতেই পারেনি—যে মানুষটিকে" to "বিশ্বাস করেছিল সেই-ই আসল শত্রু!",
+        "একটি ছোট্ট ভুলেই বদলে গেল" to "পুরো পরিবারের ভাগ্য! কিন্তু তারপর...",
+        "অন্যের বাড়ির গোপন ঘরে লুকিয়ে শোনা—" to "এক সত্য যা সবাইকে চমকে দিল!",
+        "হঠাৎ মাঝরাতে দরজায় কড়া নাড়তেই" to "সামনে যা দেখল বিশ্বাস করতে পারল না!",
+        "সবাই যাকে বোকা ভাবত—সেই ছেলেটি" to "এক রাতেই বদলে দিল পুরো খেলা!"
+    )
+}
+
 data class VideoFrameStyleConfig(
-    val ratio: VideoFrameRatio = VideoFrameRatio.SQUARE_1_1,
+    val ratio: VideoFrameRatio = VideoFrameRatio.VIRAL_FB_5_4,
     val preset: VideoFramePreset = VideoFramePreset.MAGENTA_TEAL_DUO,
     val topBarColor: Int = preset.topBarColor,
     val bottomBarColor: Int = preset.bottomBarColor,
@@ -237,9 +249,11 @@ data class VideoFrameStyleConfig(
     val bgStyle: BannerBgStyle = preset.bgStyle,
     val dividerStyle: FrameDividerStyle = preset.dividerStyle,
     val textOutlineEnabled: Boolean = preset.textOutline,
-    val fontStyle: NewsCardFontStyle = preset.defaultFont,
+    val fontStyle: NewsCardFontStyle = NewsCardFontStyle.BALOO_DA_2,
+    val customFontPath: String? = null,
+    val barHeightScale: Float = 1.0f,
     val textScale: Float = 1.0f,
-    val videoZoom: Float = 1.08f,
+    val videoZoom: Float = 1.0f,
     val pageWatermark: String = "",
     val watermarkCorner: WatermarkCorner = WatermarkCorner.TOP_RIGHT,
     val showPartBadge: Boolean = true

@@ -2,10 +2,13 @@ package com.example.ui.viewmodel
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.BannerBgStyle
+import com.example.data.model.CustomFontItem
 import com.example.data.model.FrameDividerStyle
 import com.example.data.model.PartExportState
 import com.example.data.model.SourceVideoMetadata
@@ -19,6 +22,8 @@ import com.example.data.network.GeminiDirectClient
 import com.example.util.NewsCardFontStyle
 import com.example.util.VideoFrameOverlayRenderer
 import com.example.util.VideoPartEngine
+import java.io.File
+import java.io.FileOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +45,7 @@ data class VideoSplitterUiState(
     val globalHookIntroEnabled: Boolean = true,
     val hookDurationSec: Int = 8,
     val frameStyle: VideoFrameStyleConfig = VideoFrameStyleConfig(),
+    val customFonts: List<CustomFontItem> = emptyList(),
     val globalTopText: String = "রহস্যময় এই গল্পের শুরুটা দেখুন—",
     val globalBottomText: String = "শেষ পর্যন্ত দেখলে চমকে যাবেন!",
     val syncTextAcrossAllParts: Boolean = false,
@@ -58,6 +64,11 @@ data class VideoSplitterUiState(
 ) {
     val activePart: VideoPartPlan?
         get() = parts.getOrNull(selectedPartIndex) ?: parts.firstOrNull()
+
+    val effectiveSourceAspect: Float
+        get() = sourceVideo?.let {
+            VideoFrameOverlayRenderer.computeEffectiveAspect(it.width, it.height, it.rotationDegrees)
+        } ?: (16f / 9f)
 }
 
 class VideoSplitterViewModel(application: Application) : AndroidViewModel(application) {
@@ -76,7 +87,101 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
     private var thumbRefreshJob: Job? = null
 
     init {
+        refreshSavedCustomFonts()
         scheduleOverlayPreviewRender()
+    }
+
+    private fun customFontsDir(): File = File(appContext.filesDir, "custom_fonts").apply { mkdirs() }
+
+    private fun refreshSavedCustomFonts() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = customFontsDir()
+                .listFiles { f ->
+                    f.isFile && (f.name.endsWith(".ttf", ignoreCase = true) || f.name.endsWith(".otf", ignoreCase = true))
+                }
+                ?.sortedBy { it.name.lowercase() }
+                ?.map { file ->
+                    val label = file.nameWithoutExtension
+                        .replace('_', ' ')
+                        .replace('-', ' ')
+                        .trim()
+                        .take(22)
+                        .ifEmpty { "Custom Font" }
+                    CustomFontItem(displayName = label, filePath = file.absolutePath)
+                } ?: emptyList()
+            _uiState.update { it.copy(customFonts = items) }
+        }
+    }
+
+    fun importCustomFontUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                var rawName = "MyBanglaFont.ttf"
+                runCatching {
+                    appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                val queried = cursor.getString(0)?.trim().orEmpty()
+                                if (queried.isNotEmpty()) rawName = queried
+                            }
+                        }
+                }
+                val ext = if (rawName.endsWith(".otf", ignoreCase = true)) ".otf" else ".ttf"
+                val safeBase = rawName.substringBeforeLast('.')
+                    .replace(Regex("[^a-zA-Z0-9_\\- ]"), "")
+                    .replace(Regex("\\s+"), "_")
+                    .take(28)
+                    .ifBlank { "CustomFont_${System.currentTimeMillis() % 10000}" }
+                val destFile = File(customFontsDir(), "$safeBase$ext")
+
+                appContext.contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        input.copyTo(output, bufferSize = 16 * 1024)
+                    }
+                } ?: throw IllegalStateException("ফন্ট ফাইলটি পড়া যায়নি।")
+
+                // Validate that Android can load this TTF/OTF file
+                val parsed = runCatching { Typeface.createFromFile(destFile) }.getOrNull()
+                if (parsed == null) {
+                    destFile.delete()
+                    _uiState.update {
+                        it.copy(errorMessage = "সঠিক .ttf বা .otf বাংলা ফন্ট ফাইল সিলেক্ট করুন।")
+                    }
+                    return@launch
+                }
+
+                _uiState.update { state ->
+                    state.copy(
+                        frameStyle = state.frameStyle.copy(customFontPath = destFile.absolutePath),
+                        errorMessage = null,
+                        statusBanner = "নিজের ফন্ট '$safeBase' যুক্ত হয়েছে!"
+                    )
+                }
+                refreshSavedCustomFonts()
+                scheduleOverlayPreviewRender()
+            } catch (t: Throwable) {
+                _uiState.update {
+                    it.copy(errorMessage = "ফন্ট ইমপোর্ট ব্যর্থ: ${t.localizedMessage ?: "সঠিক .ttf/.otf ফাইল দিন"}")
+                }
+            }
+        }
+    }
+
+    fun selectCustomFont(filePath: String) {
+        _uiState.update { it.copy(frameStyle = it.frameStyle.copy(customFontPath = filePath)) }
+        scheduleOverlayPreviewRender()
+    }
+
+    fun deleteCustomFont(filePath: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { File(filePath).delete() }
+            _uiState.update { state ->
+                val resetPath = if (state.frameStyle.customFontPath == filePath) null else state.frameStyle.customFontPath
+                state.copy(frameStyle = state.frameStyle.copy(customFontPath = resetPath))
+            }
+            refreshSavedCustomFonts()
+            scheduleOverlayPreviewRender()
+        }
     }
 
     fun loadVideoUri(uri: Uri) {
@@ -384,7 +489,33 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun selectFontStyle(font: NewsCardFontStyle) {
-        _uiState.update { it.copy(frameStyle = it.frameStyle.copy(fontStyle = font)) }
+        _uiState.update {
+            it.copy(frameStyle = it.frameStyle.copy(fontStyle = font, customFontPath = null))
+        }
+        scheduleOverlayPreviewRender()
+    }
+
+    fun setBarHeightScale(scale: Float) {
+        _uiState.update {
+            it.copy(frameStyle = it.frameStyle.copy(barHeightScale = scale.coerceIn(0.72f, 1.45f)))
+        }
+        scheduleOverlayPreviewRender()
+    }
+
+    fun applyViralHookTemplate(top: String, bottom: String) {
+        _uiState.update { state ->
+            val idx = state.selectedPartIndex
+            val updatedParts = if (state.syncTextAcrossAllParts) {
+                state.parts.map { it.copy(topText = top, bottomText = bottom) }
+            } else {
+                state.parts.mapIndexed { i, p -> if (i == idx) p.copy(topText = top, bottomText = bottom) else p }
+            }
+            state.copy(
+                globalTopText = if (state.syncTextAcrossAllParts || state.parts.isEmpty()) top else state.globalTopText,
+                globalBottomText = if (state.syncTextAcrossAllParts || state.parts.isEmpty()) bottom else state.globalBottomText,
+                parts = updatedParts
+            )
+        }
         scheduleOverlayPreviewRender()
     }
 
@@ -673,6 +804,7 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
             val (uri, fileName) = VideoPartEngine.exportPartWithTransformer(
                 context = appContext,
                 sourceUri = sourceUri,
+                sourceVideoAspect = state.effectiveSourceAspect,
                 part = part,
                 totalParts = state.parts.size,
                 style = state.frameStyle,
@@ -707,7 +839,7 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
     private fun scheduleOverlayPreviewRender() {
         overlayRenderJob?.cancel()
         overlayRenderJob = viewModelScope.launch {
-            delay(50L)
+            delay(45L)
             val state = _uiState.value
             val active = state.activePart
             val top = active?.topText ?: state.globalTopText
@@ -723,6 +855,7 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
                     bottomText = bottom,
                     partIndex = partNum,
                     totalParts = total,
+                    sourceVideoAspect = state.effectiveSourceAspect,
                     scaleFactor = 0.65f
                 )
             }

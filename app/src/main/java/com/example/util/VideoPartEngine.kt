@@ -511,6 +511,7 @@ object VideoPartEngine {
     suspend fun exportPartWithTransformer(
         context: Context,
         sourceUri: Uri,
+        sourceVideoAspect: Float,
         part: VideoPartPlan,
         totalParts: Int,
         style: VideoFrameStyleConfig,
@@ -533,6 +534,7 @@ object VideoPartEngine {
                     bottomText = part.bottomText,
                     partIndex = part.partIndex,
                     totalParts = totalParts,
+                    sourceVideoAspect = sourceVideoAspect,
                     scaleFactor = 1f
                 )
             }

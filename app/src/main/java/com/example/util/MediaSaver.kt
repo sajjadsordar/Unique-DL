@@ -274,6 +274,61 @@ object MediaSaver {
         }
     }
 
+    /**
+     * Saves a UTF-8 plain text file directly into Downloads/UniqueDL via zero-permission MediaStore
+     * so users can open it in any Notepad app or keep a backup of split scripts.
+     */
+    suspend fun saveTextFileToDownloads(
+        context: Context,
+        displayName: String,
+        content: String
+    ): Uri? = withContext(Dispatchers.IO) {
+        val safeName = if (displayName.endsWith(".txt", ignoreCase = true)) {
+            displayName
+        } else {
+            "$displayName.txt"
+        }
+        val resolver = context.contentResolver
+        val collectionUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaStore.Downloads.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Files.getContentUri("external")
+        }
+
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/UniqueDL")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+        }
+
+        val uri = runCatching { resolver.insert(collectionUri, values) }.getOrNull()
+            ?: return@withContext null
+
+        val written = runCatching {
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+                true
+            } ?: false
+        }.getOrDefault(false)
+
+        if (written) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                runCatching { resolver.update(uri, doneValues, null, null) }
+            }
+            uri
+        } else {
+            runCatching { resolver.delete(uri, null, null) }
+            null
+        }
+    }
+
     fun shareText(context: Context, title: String, content: String) {
         runCatching {
             val intent = Intent(Intent.ACTION_SEND).apply {
