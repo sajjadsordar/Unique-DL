@@ -100,11 +100,14 @@ fun FrameAndStyleTabContent(
     onSetDividerStyle: (FrameDividerStyle) -> Unit,
     onToggleOutline: (Boolean) -> Unit,
     onTogglePartBadge: (Boolean) -> Unit,
+    onSetPartBadgePosition: (Float, Float) -> Unit,
     onSetBarHeightScale: (Float) -> Unit,
     onSetTextScale: (Float) -> Unit,
     onSetVideoZoom: (Float) -> Unit,
     onSetWatermark: (String) -> Unit,
-    onSetWatermarkCorner: (WatermarkCorner) -> Unit
+    onSetWatermarkCorner: (WatermarkCorner) -> Unit,
+    onSetWatermarkColor: (Int) -> Unit,
+    onSetWatermarkAlpha: (Float) -> Unit
 ) {
     val style = uiState.frameStyle
 
@@ -419,7 +422,7 @@ fun FrameAndStyleTabContent(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "ভিডিওর কোণায় সুন্দর পর্ব নাম্বার ব্যাজ",
+                                text = "ডানে, বামে, উপরে বা নিচে যেকোনো জায়গায় সরান",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -428,6 +431,128 @@ fun FrameAndStyleTabContent(
                             checked = style.showPartBadge,
                             onCheckedChange = onTogglePartBadge
                         )
+                    }
+
+                    // Free-Positioning Controls for "পর্ব ১" Badge (Quick Presets + X/Y Sliders)
+                    if (style.showPartBadge) {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "পর্ব ব্যাজ ফ্রি পজিশন (উপরের প্রিভিউতে ড্র্যাগও করতে পারবেন)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = BrandAmber
+                                )
+
+                                // Quick 1-tap corner/center presets
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    val presets = listOf(
+                                        Triple("উপর-বাম", 0.03f, 0.21f),
+                                        Triple("উপর-ডান", 0.97f, 0.21f),
+                                        Triple("নিচ-বাম", 0.03f, 0.79f),
+                                        Triple("নিচ-ডান", 0.97f, 0.79f),
+                                        Triple("মাঝখান", 0.50f, 0.50f)
+                                    )
+                                    presets.forEach { (label, px, py) ->
+                                        val isNear = kotlin.math.abs(style.partBadgeX - px) < 0.06f &&
+                                            kotlin.math.abs(style.partBadgeY - py) < 0.06f
+                                        Surface(
+                                            onClick = { onSetPartBadgePosition(px, py) },
+                                            shape = RoundedCornerShape(99.dp),
+                                            color = if (isNear) BrandCrimson else MaterialTheme.colorScheme.surface,
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (isNear) BrandCrimson else MaterialTheme.colorScheme.outlineVariant
+                                            ),
+                                            modifier = Modifier.testTag("badge_preset_$label")
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (isNear) Color.White else MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                // Horizontal X slider (Left <-> Right)
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "বাম ↔ ডান (Horizontal)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${(style.partBadgeX * 100).roundToInt()}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BrandCrimson,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Slider(
+                                        value = style.partBadgeX,
+                                        onValueChange = { nx -> onSetPartBadgePosition(nx, style.partBadgeY) },
+                                        valueRange = 0f..1f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = BrandCrimson,
+                                            activeTrackColor = BrandCrimson
+                                        ),
+                                        modifier = Modifier.testTag("part_badge_x_slider")
+                                    )
+                                }
+
+                                // Vertical Y slider (Top <-> Bottom)
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "উপর ↕ নিচ (Vertical)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "${(style.partBadgeY * 100).roundToInt()}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = BrandCrimson,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Slider(
+                                        value = style.partBadgeY,
+                                        onValueChange = { ny -> onSetPartBadgePosition(style.partBadgeX, ny) },
+                                        valueRange = 0f..1f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = BrandCrimson,
+                                            activeTrackColor = BrandCrimson
+                                        ),
+                                        modifier = Modifier.testTag("part_badge_y_slider")
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Slim Bar Height Slider (chikon <-> medium <-> tall)
@@ -491,27 +616,100 @@ fun FrameAndStyleTabContent(
                         )
                     }
 
-                    // Page watermark input + position
-                    OutlinedTextField(
-                        value = style.pageWatermark,
-                        onValueChange = onSetWatermark,
-                        label = { Text("পেইজ ওয়াটারমার্ক (ঐচ্ছিক, যেমন: সিনেগল্প)") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("watermark_input"),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // Custom Watermark with Color Picker & Transparent Overlay Opacity Effect
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        WatermarkCorner.entries.forEach { corner ->
-                            FilterChip(
-                                selected = style.watermarkCorner == corner,
-                                onClick = { onSetWatermarkCorner(corner) },
-                                label = { Text(corner.label, fontSize = 12.sp) }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "কাস্টম ওয়াটারমার্ক (রং ও স্বচ্ছ ওভারলে ইফেক্ট)",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
                             )
+
+                            OutlinedTextField(
+                                value = style.pageWatermark,
+                                onValueChange = onSetWatermark,
+                                label = { Text("পেইজ ওয়াটারমার্ক (যেমন: Cine Recaps BD)") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("watermark_input"),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                WatermarkCorner.entries.forEach { corner ->
+                                    val sel = style.watermarkCorner == corner
+                                    FilterChip(
+                                        selected = sel,
+                                        onClick = { onSetWatermarkCorner(corner) },
+                                        label = { Text(corner.label, fontSize = 11.5.sp) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = BrandCrimson,
+                                            selectedLabelColor = Color.White
+                                        ),
+                                        modifier = Modifier.testTag("watermark_corner_${corner.name.lowercase()}")
+                                    )
+                                }
+                            }
+
+                            if (style.watermarkCorner != WatermarkCorner.HIDDEN) {
+                                ColorSwatchRow(
+                                    label = "ওয়াটারমার্ক লেখার রং (Watermark Color)",
+                                    palette = VideoFramePalettes.watermarkColors,
+                                    selectedColor = style.watermarkColor,
+                                    onSelect = onSetWatermarkColor
+                                )
+
+                                Column {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "স্বচ্ছ ওভারলে ইফেক্ট (Transparency)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        val pct = (style.watermarkAlpha * 100).roundToInt()
+                                        Text(
+                                            text = when {
+                                                pct <= 40 -> "$pct% হালকা স্বচ্ছ"
+                                                pct <= 70 -> "$pct% পারফেক্ট ওভারলে"
+                                                else -> "$pct% গাঢ়"
+                                            },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = BrandAmber,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Slider(
+                                        value = style.watermarkAlpha,
+                                        onValueChange = onSetWatermarkAlpha,
+                                        valueRange = 0.15f..1.0f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = BrandAmber,
+                                            activeTrackColor = BrandAmber
+                                        ),
+                                        modifier = Modifier.testTag("watermark_alpha_slider")
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -77,9 +77,12 @@ enum class FrameDividerStyle(
 }
 
 enum class WatermarkCorner(val label: String) {
-    TOP_RIGHT("Top Right"),
-    BOTTOM_CENTER("Bottom Center"),
-    HIDDEN("Hidden")
+    TOP_RIGHT("উপর-ডান"),
+    TOP_LEFT("উপর-বাম"),
+    BOTTOM_CENTER("নিচ-মাঝখান"),
+    BOTTOM_RIGHT("নিচ-ডান"),
+    CENTER_OVERLAY("মাঝখানে ওভারলে"),
+    HIDDEN("লুকান")
 }
 
 /**
@@ -221,6 +224,18 @@ object VideoFramePalettes {
         "Pure Black" to Color.parseColor("#0A0B0E"),
         "Deep Navy" to Color.parseColor("#0F172A")
     )
+
+    val watermarkColors: List<Pair<String, Int>> = listOf(
+        "White" to Color.WHITE,
+        "Bright Gold" to Color.parseColor("#FDE047"),
+        "Cyan Glow" to Color.parseColor("#38BDF8"),
+        "Crimson Red" to Color.parseColor("#FB7185"),
+        "Lavender" to Color.parseColor("#C084FC"),
+        "Emerald Mint" to Color.parseColor("#34D399"),
+        "Warm Amber" to Color.parseColor("#FBBF24"),
+        "Silver Mist" to Color.parseColor("#CBD5E1"),
+        "Obsidian" to Color.parseColor("#0A0B0E")
+    )
 }
 
 data class CustomFontItem(
@@ -256,7 +271,11 @@ data class VideoFrameStyleConfig(
     val videoZoom: Float = 1.0f,
     val pageWatermark: String = "",
     val watermarkCorner: WatermarkCorner = WatermarkCorner.TOP_RIGHT,
-    val showPartBadge: Boolean = true
+    val watermarkColor: Int = Color.WHITE,
+    val watermarkAlpha: Float = 0.55f,
+    val showPartBadge: Boolean = true,
+    val partBadgeX: Float = 0.03f,
+    val partBadgeY: Float = 0.21f
 )
 
 sealed interface PartExportState {

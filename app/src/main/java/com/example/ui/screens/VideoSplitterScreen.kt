@@ -12,9 +12,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -41,6 +44,7 @@ import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -50,6 +54,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +67,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -72,12 +78,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -136,11 +146,14 @@ fun VideoSplitterScreen(
     onSetDividerStyle: (FrameDividerStyle) -> Unit,
     onToggleOutline: (Boolean) -> Unit,
     onTogglePartBadge: (Boolean) -> Unit,
+    onSetPartBadgePosition: (Float, Float) -> Unit,
     onSetBarHeightScale: (Float) -> Unit,
     onSetTextScale: (Float) -> Unit,
     onSetVideoZoom: (Float) -> Unit,
     onSetWatermark: (String) -> Unit,
     onSetWatermarkCorner: (WatermarkCorner) -> Unit,
+    onSetWatermarkColor: (Int) -> Unit,
+    onSetWatermarkAlpha: (Float) -> Unit,
     onToggleSyncText: (Boolean) -> Unit,
     onUpdateTopText: (String) -> Unit,
     onUpdateBottomText: (String) -> Unit,
@@ -221,156 +234,175 @@ fun VideoSplitterScreen(
             .imePadding(),
         contentAlignment = Alignment.TopCenter
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp)
         ) {
-            // Top Studio Bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                IconButton(
-                    onClick = {
-                        onSetPreviewPlayback(false, false)
-                        onBack()
-                    },
-                    modifier = Modifier.testTag("video_splitter_back_btn")
+            val stickyPreviewMaxHeight = (maxHeight * 0.34f).coerceIn(145.dp, 260.dp)
+
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Studio Bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back"
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "FB Movie Frame & Part Studio",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = uiState.sourceVideo?.let {
-                            "${it.displayName} • ${VideoPartEngine.formatTimecode(it.durationMs)} • ${uiState.parts.size} পার্ট"
-                        } ?: "৩–৪ মিনিট পার্ট + বাংলা ফ্রেম + হুক টিজার",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Surface(
-                    onClick = { launchVideoPicker() },
-                    shape = RoundedCornerShape(12.dp),
-                    color = BrandCrimson.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, BrandCrimson.copy(alpha = 0.35f)),
-                    modifier = Modifier.testTag("pick_video_top_btn")
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    IconButton(
+                        onClick = {
+                            onSetPreviewPlayback(false, false)
+                            onBack()
+                        },
+                        modifier = Modifier.testTag("video_splitter_back_btn")
                     ) {
-                        Icon(Icons.Rounded.FolderOpen, contentDescription = "Pick video", tint = BrandCrimson, modifier = Modifier.size(16.dp))
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back"
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (uiState.sourceVideo == null) "Video" else "Change",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "FB Movie Frame & Part Studio",
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = BrandCrimson
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = uiState.sourceVideo?.let {
+                                "${it.displayName} • ${VideoPartEngine.formatTimecode(it.durationMs)} • ${uiState.parts.size} পার্ট"
+                            } ?: "৩–৪ মিনিট পার্ট + বাংলা ফ্রেম + হুক টিজার",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                }
-            }
-
-            // Main scrollable Studio Content
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .testTag("video_splitter_scroll"),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                // Error banner
-                if (uiState.errorMessage != null) {
-                    item(key = "error_banner") {
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = ErrorRed.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.45f))
+                    Surface(
+                        onClick = { launchVideoPicker() },
+                        shape = RoundedCornerShape(12.dp),
+                        color = BrandCrimson.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, BrandCrimson.copy(alpha = 0.35f)),
+                        modifier = Modifier.testTag("pick_video_top_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = uiState.errorMessage,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = ErrorRed,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(onClick = onDismissError, modifier = Modifier.size(28.dp)) {
-                                    Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = ErrorRed, modifier = Modifier.size(16.dp))
-                                }
-                            }
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = "Pick video", tint = BrandCrimson, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = if (uiState.sourceVideo == null) "Video" else "Change",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = BrandCrimson
+                            )
                         }
                     }
                 }
 
-                // Analyzing spinner banner
-                if (uiState.isAnalyzingVideo) {
-                    item(key = "analyzing_card") {
-                        SaasCard(cornerRadius = 22.dp) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(20.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                // STICKY / FIXED LIVE VIDEO PREVIEW STAGE (Always visible at top while scrolling controls below!)
+                if (uiState.sourceVideo != null && !uiState.isAnalyzingVideo) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sticky_video_preview_stage")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            LiveFacebookFramePreviewStage(
+                                uiState = uiState,
+                                maxPreviewHeight = stickyPreviewMaxHeight,
+                                onSelectPart = onSelectPart,
+                                onTogglePlay = { play, hookOnly ->
+                                    onSetPreviewPlayback(play, hookOnly)
+                                },
+                                onMovePartBadge = onSetPartBadgePosition
+                            )
+                            HorizontalDivider(
+                                thickness = 0.8.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                            )
+                        }
+                    }
+                }
+
+                // Scrollable Studio Controls below the sticky preview
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("video_splitter_scroll"),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    // Error banner
+                    if (uiState.errorMessage != null) {
+                        item(key = "error_banner") {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = ErrorRed.copy(alpha = 0.14f),
+                                border = BorderStroke(1.dp, ErrorRed.copy(alpha = 0.45f))
                             ) {
-                                CircularProgressIndicator(color = BrandCrimson, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
-                                Column {
-                                    Text("ভিডিও প্রসেসিং চলছে…", fontWeight = FontWeight.Bold)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     Text(
-                                        uiState.analysisStatusText,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        text = uiState.errorMessage,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ErrorRed,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    IconButton(onClick = onDismissError, modifier = Modifier.size(28.dp)) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss", tint = ErrorRed, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                // Empty State Hero Card if no video selected yet
-                if (uiState.sourceVideo == null && !uiState.isAnalyzingVideo) {
-                    item(key = "empty_picker_hero") {
-                        EmptyVideoPickerHero(
-                            previewOverlayBitmap = uiState.previewOverlayBitmap,
-                            onPickVideo = { launchVideoPicker() }
-                        )
-                    }
-                } else if (uiState.sourceVideo != null) {
-                    // 1. LIVE FACEBOOK FRAME PREVIEW STAGE
-                    item(key = "live_preview_stage") {
-                        LiveFacebookFramePreviewStage(
-                            uiState = uiState,
-                            onSelectPart = onSelectPart,
-                            onTogglePlay = { play, hookOnly ->
-                                onSetPreviewPlayback(play, hookOnly)
+                    // Analyzing spinner banner
+                    if (uiState.isAnalyzingVideo) {
+                        item(key = "analyzing_card") {
+                            SaasCard(cornerRadius = 22.dp) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(20.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    CircularProgressIndicator(color = BrandCrimson, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
+                                    Column {
+                                        Text("ভিডিও প্রসেসিং চলছে…", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            uiState.analysisStatusText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
                             }
-                        )
+                        }
                     }
 
-                    // 2. BENGALI TOP & BOTTOM HEADLINE EDITOR + 1-TAP AI HOOK BUTTON
+                    // Empty State Hero Card if no video selected yet
+                    if (uiState.sourceVideo == null && !uiState.isAnalyzingVideo) {
+                        item(key = "empty_picker_hero") {
+                            EmptyVideoPickerHero(
+                                previewOverlayBitmap = uiState.previewOverlayBitmap,
+                                onPickVideo = { launchVideoPicker() }
+                            )
+                        }
+                    } else if (uiState.sourceVideo != null) {
+                        // 1. BENGALI TOP & BOTTOM HEADLINE EDITOR + 1-TAP AI HOOK BUTTON
                     item(key = "bengali_headline_editor") {
                         val active = uiState.activePart
                         SaasCard(cornerRadius = 22.dp) {
@@ -582,11 +614,14 @@ fun VideoSplitterScreen(
                                 onSetDividerStyle = onSetDividerStyle,
                                 onToggleOutline = onToggleOutline,
                                 onTogglePartBadge = onTogglePartBadge,
+                                onSetPartBadgePosition = onSetPartBadgePosition,
                                 onSetBarHeightScale = onSetBarHeightScale,
                                 onSetTextScale = onSetTextScale,
                                 onSetVideoZoom = onSetVideoZoom,
                                 onSetWatermark = onSetWatermark,
-                                onSetWatermarkCorner = onSetWatermarkCorner
+                                onSetWatermarkCorner = onSetWatermarkCorner,
+                                onSetWatermarkColor = onSetWatermarkColor,
+                                onSetWatermarkAlpha = onSetWatermarkAlpha
                             )
                             1 -> PartsAndHooksTabContent(
                                 uiState = uiState,
@@ -621,6 +656,7 @@ fun VideoSplitterScreen(
                         Spacer(modifier = Modifier.height(22.dp))
                     }
                 }
+            }
             }
         }
     }
@@ -725,12 +761,22 @@ private fun EmptyVideoPickerHero(
 @Composable
 private fun LiveFacebookFramePreviewStage(
     uiState: VideoSplitterUiState,
+    maxPreviewHeight: Dp,
     onSelectPart: (Int) -> Unit,
-    onTogglePlay: (Boolean, Boolean) -> Unit
+    onTogglePlay: (Boolean, Boolean) -> Unit,
+    onMovePartBadge: (Float, Float) -> Unit
 ) {
     val activePart = uiState.activePart ?: return
     val sourceUri = uiState.sourceVideo?.uri ?: return
     val style = uiState.frameStyle
+
+    var isBadgeDragMode by rememberSaveable { mutableStateOf(false) }
+    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val canDragBadge = style.showPartBadge && style.ratio != VideoFrameRatio.ORIGINAL_NO_FRAME
+    if (!canDragBadge && isBadgeDragMode) {
+        isBadgeDragMode = false
+    }
 
     val previewAspect = when (style.ratio) {
         VideoFrameRatio.VIRAL_FB_5_4 -> 1080f / 864f
@@ -740,102 +786,144 @@ private fun LiveFacebookFramePreviewStage(
         VideoFrameRatio.ORIGINAL_NO_FRAME -> uiState.effectiveSourceAspect
     }
 
-    SaasCard(cornerRadius = 24.dp) {
-        Column(
+    // Mathematically ensures preview NEVER exceeds maxPreviewHeight for ANY aspect ratio (5:4, 1:1, 4:5, 9:16)
+    val maxWidthForHeight = (maxPreviewHeight * previewAspect).coerceAtLeast(110.dp)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        // Live Framed Preview Box — matches Media3 Presentation(LAYOUT_SCALE_TO_FIT) + Flush Slim Bars
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Live Framed Preview Box — matches Media3 Presentation(LAYOUT_SCALE_TO_FIT) + Flush Slim Bars
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(
-                        when (style.ratio) {
-                            VideoFrameRatio.REELS_9_16 -> 0.62f
-                            VideoFrameRatio.PORTRAIT_4_5 -> 0.84f
-                            else -> 0.96f
-                        }
-                    )
-                    .aspectRatio(previewAspect)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color.Black),
-                contentAlignment = Alignment.Center
-            ) {
-                // Exact centered video viewport box so zoomed video stays neatly clipped behind the flush slim bars
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .aspectRatio(uiState.effectiveSourceAspect)
-                        .clip(RoundedCornerShape(0.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (uiState.isPreviewPlaying) {
-                        val clipStart = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
-                            activePart.hookStartMs
-                        } else {
-                            activePart.startMs
-                        }
-                        val clipEnd = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
-                            (activePart.hookStartMs + activePart.hookDurationMs).coerceAtMost(activePart.endMs)
-                        } else {
-                            activePart.endMs
-                        }
-                        ClipPreviewExoPlayer(
-                            uri = sourceUri,
-                            startMs = clipStart,
-                            endMs = clipEnd,
-                            zoom = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom,
-                            onEnded = { onTogglePlay(false, false) },
-                            modifier = Modifier.matchParentSize()
-                        )
+                .widthIn(max = maxWidthForHeight)
+                .fillMaxWidth(0.95f)
+                .aspectRatio(previewAspect)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black)
+                .then(
+                    if (isBadgeDragMode) {
+                        Modifier.border(2.dp, BrandAmber, RoundedCornerShape(14.dp))
                     } else {
-                        if (!activePart.thumbnailPath.isNullOrBlank()) {
-                            AsyncImage(
-                                model = File(activePart.thumbnailPath),
-                                contentDescription = "Active part preview frame",
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        val z = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom
-                                        scaleX = z
-                                        scaleY = z
-                                    }
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.MovieCreation,
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.45f),
-                                modifier = Modifier.size(48.dp)
-                            )
+                        Modifier.border(0.8.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    }
+                )
+                .onSizeChanged { previewSize = it }
+                .pointerInput(isBadgeDragMode, previewSize) {
+                    if (isBadgeDragMode && previewSize.width > 0 && previewSize.height > 0) {
+                        detectTapGestures { offset ->
+                            val nx = (offset.x / previewSize.width.toFloat()).coerceIn(0f, 1f)
+                            val ny = (offset.y / previewSize.height.toFloat()).coerceIn(0f, 1f)
+                            onMovePartBadge(nx, ny)
                         }
                     }
                 }
-
-                // Exact Pixel-Identical Bengali Top/Bottom Frame Overlay
-                val overlayBmp = uiState.previewOverlayBitmap
-                if (overlayBmp != null && style.ratio != VideoFrameRatio.ORIGINAL_NO_FRAME) {
-                    Image(
-                        bitmap = overlayBmp.asImageBitmap(),
-                        contentDescription = "Live Facebook Frame Overlay",
-                        contentScale = ContentScale.FillBounds,
+                .pointerInput(isBadgeDragMode, previewSize) {
+                    if (isBadgeDragMode && previewSize.width > 0 && previewSize.height > 0) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            val nx = (change.position.x / previewSize.width.toFloat()).coerceIn(0f, 1f)
+                            val ny = (change.position.y / previewSize.height.toFloat()).coerceIn(0f, 1f)
+                            onMovePartBadge(nx, ny)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            // Exact centered video viewport box so zoomed video stays neatly clipped behind the flush slim bars
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(uiState.effectiveSourceAspect)
+                    .clip(RoundedCornerShape(0.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (uiState.isPreviewPlaying) {
+                    val clipStart = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
+                        activePart.hookStartMs
+                    } else {
+                        activePart.startMs
+                    }
+                    val clipEnd = if (uiState.previewPlayHookOnly && activePart.hookEnabled) {
+                        (activePart.hookStartMs + activePart.hookDurationMs).coerceAtMost(activePart.endMs)
+                    } else {
+                        activePart.endMs
+                    }
+                    ClipPreviewExoPlayer(
+                        uri = sourceUri,
+                        startMs = clipStart,
+                        endMs = clipEnd,
+                        zoom = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom,
+                        onEnded = { onTogglePlay(false, false) },
                         modifier = Modifier.matchParentSize()
                     )
+                } else {
+                    if (!activePart.thumbnailPath.isNullOrBlank()) {
+                        AsyncImage(
+                            model = File(activePart.thumbnailPath),
+                            contentDescription = "Active part preview frame",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    val z = if (style.ratio == VideoFrameRatio.ORIGINAL_NO_FRAME) 1f else style.videoZoom
+                                    scaleX = z
+                                    scaleY = z
+                                }
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.MovieCreation,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.45f),
+                            modifier = Modifier.size(44.dp)
+                        )
+                    }
                 }
+            }
 
+            // Exact Pixel-Identical Bengali Top/Bottom Frame Overlay
+            val overlayBmp = uiState.previewOverlayBitmap
+            if (overlayBmp != null && style.ratio != VideoFrameRatio.ORIGINAL_NO_FRAME) {
+                Image(
+                    bitmap = overlayBmp.asImageBitmap(),
+                    contentDescription = "Live Facebook Frame Overlay",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.matchParentSize()
+                )
+            }
+
+            if (isBadgeDragMode) {
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = Color.Black.copy(alpha = 0.76f),
+                    border = BorderStroke(1.dp, BrandAmber),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 8.dp)
+                ) {
+                    Text(
+                        text = "স্ক্রিনে টাচ বা ড্র্যাগ করে \"পর্ব\" ব্যাজ সরান",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = BrandAmber,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            } else {
                 // Subtle center Play/Pause pill
                 Surface(
                     onClick = {
                         onTogglePlay(!uiState.isPreviewPlaying, false)
                     },
                     shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.58f),
+                    color = Color.Black.copy(alpha = 0.56f),
                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(44.dp)
                         .testTag("preview_play_pause_btn")
                 ) {
                     Box(contentAlignment = Alignment.Center) {
@@ -843,83 +931,119 @@ private fun LiveFacebookFramePreviewStage(
                             imageVector = if (uiState.isPreviewPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (uiState.isPreviewPlaying) "Pause preview" else "Play preview",
                             tint = Color.White,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier.size(24.dp)
                         )
                     }
                 }
             }
+        }
 
-            // Playback quick info & Hook Play button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Part ${activePart.partIndex}: ${VideoPartEngine.formatTimecode(activePart.startMs)} – ${VideoPartEngine.formatTimecode(activePart.endMs)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                if (activePart.hookEnabled) {
-                    Surface(
-                        onClick = {
-                            if (uiState.isPreviewPlaying && uiState.previewPlayHookOnly) {
-                                onTogglePlay(false, false)
-                            } else {
-                                onTogglePlay(true, true)
-                            }
-                        },
-                        shape = RoundedCornerShape(99.dp),
-                        color = BrandAmber.copy(alpha = 0.18f),
-                        modifier = Modifier.testTag("preview_hook_clip_btn")
+        // Compact Playback Info + Drag Badge Mode Toggle + Hook Play button
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Part ${activePart.partIndex} • ${VideoPartEngine.formatTimecode(activePart.startMs)}–${VideoPartEngine.formatTimecode(activePart.endMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            if (canDragBadge) {
+                Surface(
+                    onClick = { isBadgeDragMode = !isBadgeDragMode },
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (isBadgeDragMode) BrandAmber else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isBadgeDragMode) BrandAmber else MaterialTheme.colorScheme.outlineVariant
+                    ),
+                    modifier = Modifier.testTag("toggle_badge_drag_mode_btn")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = if (uiState.isPreviewPlaying && uiState.previewPlayHookOnly) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = "Play Hook",
-                                tint = BrandAmber,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = "হুক (${VideoPartEngine.formatTimecode(activePart.hookStartMs)})",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = BrandAmber
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.OpenWith,
+                            contentDescription = "Move Part Badge",
+                            tint = if (isBadgeDragMode) Color.Black else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = if (isBadgeDragMode) "ডান ✓" else "ব্যাজ সরান",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isBadgeDragMode) Color.Black else MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
-
-            // Interactive Part Switcher Strip
-            if (uiState.parts.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+            if (activePart.hookEnabled) {
+                Surface(
+                    onClick = {
+                        if (uiState.isPreviewPlaying && uiState.previewPlayHookOnly) {
+                            onTogglePlay(false, false)
+                        } else {
+                            onTogglePlay(true, true)
+                        }
+                    },
+                    shape = RoundedCornerShape(99.dp),
+                    color = BrandAmber.copy(alpha = 0.18f),
+                    modifier = Modifier.testTag("preview_hook_clip_btn")
                 ) {
-                    uiState.parts.forEachIndexed { idx, part ->
-                        val selected = idx == uiState.selectedPartIndex
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectPart(idx) },
-                            label = {
-                                Text(
-                                    text = "Part ${part.partIndex} (${VideoPartEngine.formatTimecode(part.mainDurationMs)})",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = BrandCrimson,
-                                selectedLabelColor = Color.White
-                            ),
-                            modifier = Modifier.testTag("select_part_chip_${part.partIndex}")
+                    Row(
+                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (uiState.isPreviewPlaying && uiState.previewPlayHookOnly) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = "Play Hook",
+                            tint = BrandAmber,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "হুক (${VideoPartEngine.formatTimecode(activePart.hookStartMs)})",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = BrandAmber
+                        )
+                    }
+                }
+            }
+        }
+
+        // Compact Interactive Part Switcher Strip (stays sticky with preview!)
+        if (uiState.parts.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                uiState.parts.forEachIndexed { idx, part ->
+                    val selected = idx == uiState.selectedPartIndex
+                    Surface(
+                        onClick = { onSelectPart(idx) },
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (selected) BrandCrimson else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) BrandCrimson else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                        ),
+                        modifier = Modifier.testTag("select_part_chip_${part.partIndex}")
+                    ) {
+                        Text(
+                            text = "Part ${part.partIndex} (${VideoPartEngine.formatTimecode(part.mainDurationMs)})",
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }

@@ -538,8 +538,32 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
         scheduleOverlayPreviewRender()
     }
 
+    fun setWatermarkColor(color: Int) {
+        _uiState.update { it.copy(frameStyle = it.frameStyle.copy(watermarkColor = color)) }
+        scheduleOverlayPreviewRender()
+    }
+
+    fun setWatermarkAlpha(alpha: Float) {
+        _uiState.update {
+            it.copy(frameStyle = it.frameStyle.copy(watermarkAlpha = alpha.coerceIn(0.15f, 1.0f)))
+        }
+        scheduleOverlayPreviewRender()
+    }
+
     fun togglePartBadge(show: Boolean) {
         _uiState.update { it.copy(frameStyle = it.frameStyle.copy(showPartBadge = show)) }
+        scheduleOverlayPreviewRender()
+    }
+
+    fun setPartBadgePosition(normX: Float, normY: Float) {
+        _uiState.update {
+            it.copy(
+                frameStyle = it.frameStyle.copy(
+                    partBadgeX = normX.coerceIn(0f, 1f),
+                    partBadgeY = normY.coerceIn(0f, 1f)
+                )
+            )
+        }
         scheduleOverlayPreviewRender()
     }
 
@@ -839,7 +863,7 @@ class VideoSplitterViewModel(application: Application) : AndroidViewModel(applic
     private fun scheduleOverlayPreviewRender() {
         overlayRenderJob?.cancel()
         overlayRenderJob = viewModelScope.launch {
-            delay(45L)
+            delay(20L)
             val state = _uiState.value
             val active = state.activePart
             val top = active?.topText ?: state.globalTopText

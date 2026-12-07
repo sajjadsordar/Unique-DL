@@ -172,22 +172,23 @@ object VideoFrameOverlayRenderer {
             textScale = style.textScale
         )
 
-        // 5. Draw Optional Part Badge neatly inside Top-Left of the actual video footage
+        // 5. Draw Optional Part Badge at user's exact free X/Y position (left/right/top/bottom anywhere!)
         val visibleVideoTop = max(videoTop, topBarBottom)
         val visibleVideoBottom = min(videoBottom, bottomBarTop)
 
-        if (style.showPartBadge && totalParts > 0 && visibleVideoBottom - visibleVideoTop > 80f) {
+        if (style.showPartBadge && totalParts > 0) {
             drawPartBadge(
                 canvas = canvas,
                 label = "পর্ব ${toBengaliDigits(partIndex)}",
-                left = width * 0.028f,
-                top = visibleVideoTop + width * 0.022f,
+                normX = style.partBadgeX,
+                normY = style.partBadgeY,
                 canvasWidth = width.toFloat(),
+                canvasHeight = height.toFloat(),
                 typeface = typeface
             )
         }
 
-        // 6. Draw Optional Page Watermark neatly inside the video footage corner
+        // 6. Draw Optional Custom Page Watermark with chosen color & translucent overlay effect
         val cleanWatermark = style.pageWatermark.trim()
         if (cleanWatermark.isNotEmpty() && style.watermarkCorner != WatermarkCorner.HIDDEN &&
             visibleVideoBottom - visibleVideoTop > 80f
@@ -196,6 +197,8 @@ object VideoFrameOverlayRenderer {
                 canvas = canvas,
                 text = cleanWatermark,
                 corner = style.watermarkCorner,
+                watermarkColor = style.watermarkColor,
+                watermarkAlpha = style.watermarkAlpha,
                 videoTop = visibleVideoTop,
                 videoBottom = visibleVideoBottom,
                 canvasWidth = width.toFloat(),
@@ -374,9 +377,10 @@ object VideoFrameOverlayRenderer {
     private fun drawPartBadge(
         canvas: Canvas,
         label: String,
-        left: Float,
-        top: Float,
+        normX: Float,
+        normY: Float,
         canvasWidth: Float,
+        canvasHeight: Float,
         typeface: Typeface
     ) {
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -390,8 +394,20 @@ object VideoFrameOverlayRenderer {
         val textH = fm.descent - fm.ascent
         val padX = canvasWidth * 0.020f
         val padY = canvasWidth * 0.008f
+        val badgeW = textW + padX * 2f
+        val badgeH = textH + padY * 2f
 
-        val pillRect = RectF(left, top, left + textW + padX * 2f, top + textH + padY * 2f)
+        val marginX = canvasWidth * 0.022f
+        val marginY = canvasHeight * 0.022f
+        val minLeft = marginX
+        val maxLeft = (canvasWidth - badgeW - marginX).coerceAtLeast(minLeft)
+        val minTop = marginY
+        val maxTop = (canvasHeight - badgeH - marginY).coerceAtLeast(minTop)
+
+        val left = minLeft + (maxLeft - minLeft) * normX.coerceIn(0f, 1f)
+        val top = minTop + (maxTop - minTop) * normY.coerceIn(0f, 1f)
+
+        val pillRect = RectF(left, top, left + badgeW, top + badgeH)
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = withAlpha(Color.parseColor("#0A0B0E"), 185)
         }
@@ -410,39 +426,73 @@ object VideoFrameOverlayRenderer {
         canvas: Canvas,
         text: String,
         corner: WatermarkCorner,
+        watermarkColor: Int,
+        watermarkAlpha: Float,
         videoTop: Float,
         videoBottom: Float,
         canvasWidth: Float,
         typeface: Typeface
     ) {
+        val clampedAlpha = watermarkAlpha.coerceIn(0.15f, 1.0f)
+        val fillAlpha = (clampedAlpha * 255f).roundToInt().coerceIn(38, 255)
+        val shadowAlpha = (clampedAlpha * 130f).roundToInt().coerceIn(20, 165)
+        val strokeAlpha = (clampedAlpha * 75f).roundToInt().coerceIn(14, 110)
+
+        val isCenterOverlay = corner == WatermarkCorner.CENTER_OVERLAY
+        val sizePx = if (isCenterOverlay) canvasWidth * 0.044f else canvasWidth * 0.030f
+
         val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.typeface = typeface
-            color = withAlpha(Color.WHITE, 215)
-            textSize = canvasWidth * 0.029f
+            color = withAlpha(watermarkColor, fillAlpha)
+            textSize = sizePx
             isFakeBoldText = true
+            letterSpacing = if (isCenterOverlay) 0.06f else 0.02f
             setShadowLayer(
                 max(3.5f, canvasWidth * 0.0055f),
                 0f,
-                max(2f, canvasWidth * 0.003f),
-                withAlpha(Color.BLACK, 190)
+                max(1.8f, canvasWidth * 0.0028f),
+                withAlpha(if (isLightColor(watermarkColor)) Color.BLACK else Color.WHITE, shadowAlpha)
             )
         }
+
+        // Subtle translucent glass-edge outline so colored transparent watermarks pop gently on any footage
+        val edgePaint = TextPaint(textPaint).apply {
+            style = Paint.Style.STROKE
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+            strokeWidth = max(1.6f, sizePx * 0.045f)
+            color = withAlpha(if (isLightColor(watermarkColor)) Color.BLACK else Color.WHITE, strokeAlpha)
+            clearShadowLayer()
+        }
+
         val textW = textPaint.measureText(text)
         val fm = textPaint.fontMetrics
         val margin = canvasWidth * 0.028f
 
-        when (corner) {
+        val drawCoords: Pair<Float, Float>? = when (corner) {
             WatermarkCorner.TOP_RIGHT -> {
-                val x = canvasWidth - margin - textW
-                val y = videoTop + margin - fm.ascent
-                canvas.drawText(text, x, y, textPaint)
+                (canvasWidth - margin - textW) to (videoTop + margin - fm.ascent)
+            }
+            WatermarkCorner.TOP_LEFT -> {
+                margin to (videoTop + margin - fm.ascent)
             }
             WatermarkCorner.BOTTOM_CENTER -> {
-                val x = (canvasWidth - textW) * 0.5f
-                val y = videoBottom - margin - fm.descent
-                canvas.drawText(text, x, y, textPaint)
+                ((canvasWidth - textW) * 0.5f) to (videoBottom - margin - fm.descent)
             }
-            WatermarkCorner.HIDDEN -> Unit
+            WatermarkCorner.BOTTOM_RIGHT -> {
+                (canvasWidth - margin - textW) to (videoBottom - margin - fm.descent)
+            }
+            WatermarkCorner.CENTER_OVERLAY -> {
+                val centerY = (videoTop + videoBottom) * 0.5f - (fm.ascent + fm.descent) * 0.5f
+                ((canvasWidth - textW) * 0.5f) to centerY
+            }
+            WatermarkCorner.HIDDEN -> null
+        }
+
+        if (drawCoords != null) {
+            val (x, y) = drawCoords
+            canvas.drawText(text, x, y, edgePaint)
+            canvas.drawText(text, x, y, textPaint)
         }
     }
 
