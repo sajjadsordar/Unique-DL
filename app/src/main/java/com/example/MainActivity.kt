@@ -108,6 +108,7 @@ import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NewsCardStudioScreen
 import com.example.ui.screens.NumberLookupHubScreen
 import com.example.ui.screens.ScriptSplitterScreen
+import com.example.ui.screens.ThumbnailStudioScreen
 import com.example.ui.screens.ToolDetailScreen
 import com.example.ui.screens.VideoSplitterScreen
 import com.example.ui.screens.YouTubeHubScreen
@@ -118,6 +119,7 @@ import com.example.ui.viewmodel.DisplayNameState
 import com.example.ui.viewmodel.MasterViewModel
 import com.example.ui.viewmodel.NewsCardViewModel
 import com.example.ui.viewmodel.ScriptSplitterViewModel
+import com.example.ui.viewmodel.ThumbnailStudioViewModel
 import com.example.ui.viewmodel.VideoSplitterViewModel
 import com.example.util.MediaSaver
 
@@ -137,6 +139,7 @@ class MainActivity : ComponentActivity() {
             val audioGapCutterViewModel: AudioGapCutterViewModel = viewModel()
             val videoSplitterViewModel: VideoSplitterViewModel = viewModel()
             val scriptSplitterViewModel: ScriptSplitterViewModel = viewModel()
+            val thumbnailStudioViewModel: ThumbnailStudioViewModel = viewModel()
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
             SRMasterKitTheme(darkTheme = isDarkMode) {
@@ -147,6 +150,7 @@ class MainActivity : ComponentActivity() {
                     audioGapCutterViewModel = audioGapCutterViewModel,
                     videoSplitterViewModel = videoSplitterViewModel,
                     scriptSplitterViewModel = scriptSplitterViewModel,
+                    thumbnailStudioViewModel = thumbnailStudioViewModel,
                     pendingSharedText = pendingSharedText,
                     onConsumeSharedText = { pendingSharedText = null }
                 )
@@ -184,6 +188,7 @@ private const val ROUTE_NEWS_CARD_STUDIO = "news_card_studio"
 private const val ROUTE_AUDIO_GAP_CUTTER = "audio_gap_cutter"
 private const val ROUTE_VIDEO_SPLITTER = "video_splitter_studio"
 private const val ROUTE_SCRIPT_SPLITTER = "script_splitter_studio"
+private const val ROUTE_THUMBNAIL_STUDIO = "thumbnail_studio"
 
 @Composable
 private fun UniqueDlApp(
@@ -193,6 +198,7 @@ private fun UniqueDlApp(
     audioGapCutterViewModel: AudioGapCutterViewModel,
     videoSplitterViewModel: VideoSplitterViewModel,
     scriptSplitterViewModel: ScriptSplitterViewModel,
+    thumbnailStudioViewModel: ThumbnailStudioViewModel,
     pendingSharedText: String? = null,
     onConsumeSharedText: () -> Unit = {}
 ) {
@@ -204,6 +210,7 @@ private fun UniqueDlApp(
     val audioCutterUiState by audioGapCutterViewModel.uiState.collectAsStateWithLifecycle()
     val videoSplitterUiState by videoSplitterViewModel.uiState.collectAsStateWithLifecycle()
     val scriptSplitterUiState by scriptSplitterViewModel.uiState.collectAsStateWithLifecycle()
+    val thumbnailStudioUiState by thumbnailStudioViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(pendingSharedText.isNullOrBlank()) }
@@ -410,6 +417,12 @@ private fun UniqueDlApp(
                                         },
                                         onOpenScriptSplitter = {
                                             navController.navigate(ROUTE_SCRIPT_SPLITTER) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onOpenThumbnailStudio = {
+                                            thumbnailStudioViewModel.refreshSavedCustomFonts()
+                                            navController.navigate(ROUTE_THUMBNAIL_STUDIO) {
                                                 launchSingleTop = true
                                             }
                                         }
@@ -721,6 +734,74 @@ private fun UniqueDlApp(
                                         onShareAllForNotepad = scriptSplitterViewModel::shareAllForNotepad,
                                         onSaveTxtToDownloads = scriptSplitterViewModel::saveTxtToDownloads,
                                         onDismissError = scriptSplitterViewModel::dismissError
+                                    )
+                                }
+
+                                composable(
+                                    route = ROUTE_THUMBNAIL_STUDIO,
+                                    enterTransition = {
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(230, easing = SmoothDecelEasing)
+                                        ) + fadeIn(animationSpec = tween(190, easing = SmoothDecelEasing))
+                                    },
+                                    exitTransition = {
+                                        fadeOut(animationSpec = tween(130, easing = SmoothDecelEasing))
+                                    },
+                                    popEnterTransition = {
+                                        fadeIn(animationSpec = tween(170, easing = SmoothDecelEasing))
+                                    },
+                                    popExitTransition = {
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(200, easing = SmoothDecelEasing)
+                                        ) + fadeOut(animationSpec = tween(150, easing = SmoothDecelEasing))
+                                    }
+                                ) {
+                                    ThumbnailStudioScreen(
+                                        uiState = thumbnailStudioUiState,
+                                        onBack = { navController.popBackStack() },
+                                        onPickPhotoUri = thumbnailStudioViewModel::loadPhotoUri,
+                                        onApplyPreset = thumbnailStudioViewModel::applyPreset,
+                                        onSelectLayout = thumbnailStudioViewModel::selectLayout,
+                                        onPrimaryTextChange = thumbnailStudioViewModel::updatePrimaryText,
+                                        onSecondaryTextChange = thumbnailStudioViewModel::updateSecondaryText,
+                                        onApplySampleTexts = thumbnailStudioViewModel::applySampleTexts,
+                                        onSwapColors = thumbnailStudioViewModel::swapPrimarySecondaryColors,
+                                        onSelectFont = thumbnailStudioViewModel::selectFont,
+                                        onSelectKickerFont = thumbnailStudioViewModel::selectKickerFont,
+                                        onImportCustomFontUri = thumbnailStudioViewModel::importCustomFontUri,
+                                        onSelectCustomFont = thumbnailStudioViewModel::selectCustomFont,
+                                        onDeleteCustomFont = thumbnailStudioViewModel::deleteCustomFont,
+                                        onSetBox1Bg = thumbnailStudioViewModel::setBox1BgColor,
+                                        onSetBox1Text = thumbnailStudioViewModel::setBox1TextColor,
+                                        onSetBox2Bg = thumbnailStudioViewModel::setBox2BgColor,
+                                        onSetBox2Text = thumbnailStudioViewModel::setBox2TextColor,
+                                        onToggleBorder = thumbnailStudioViewModel::toggleBorder,
+                                        onSetBorderColor = thumbnailStudioViewModel::setBorderColor,
+                                        onSetBorderThickness = thumbnailStudioViewModel::setBorderThickness,
+                                        onToggleOutline = thumbnailStudioViewModel::toggleTextOutline,
+                                        onSetOutlineColor = thumbnailStudioViewModel::setTextOutlineColor,
+                                        onToggleGlossy3D = thumbnailStudioViewModel::toggleGlossy3D,
+                                        onSetShadowIntensity = thumbnailStudioViewModel::setShadowIntensity,
+                                        onSetTextScale = thumbnailStudioViewModel::setTextScale,
+                                        onSetHeroWordScale = thumbnailStudioViewModel::setHeroWordScale,
+                                        onSetBoxCornerRadius = thumbnailStudioViewModel::setBoxCornerRadius,
+                                        onSetTextPosition = thumbnailStudioViewModel::setTextPosition,
+                                        onToggleCornerBadge = thumbnailStudioViewModel::toggleCornerBadge,
+                                        onCornerBadgeTopChange = thumbnailStudioViewModel::updateCornerBadgeTop,
+                                        onCornerBadgeBottomChange = thumbnailStudioViewModel::updateCornerBadgeBottom,
+                                        onCornerBadgeTopColorChange = thumbnailStudioViewModel::setCornerBadgeTopColor,
+                                        onSetPhotoZoom = thumbnailStudioViewModel::setPhotoZoom,
+                                        onSetPhotoOffset = thumbnailStudioViewModel::setPhotoOffset,
+                                        onSetPhotoContrast = thumbnailStudioViewModel::setPhotoContrast,
+                                        onSetPhotoSaturation = thumbnailStudioViewModel::setPhotoSaturation,
+                                        onSetVignette = thumbnailStudioViewModel::setVignetteIntensity,
+                                        onSetWatermarkText = thumbnailStudioViewModel::setWatermarkText,
+                                        onSetWatermarkColor = thumbnailStudioViewModel::setWatermarkColor,
+                                        onSetWatermarkAlpha = thumbnailStudioViewModel::setWatermarkAlpha,
+                                        onSaveHd = thumbnailStudioViewModel::saveThumbnailToGallery,
+                                        onDismissMessages = thumbnailStudioViewModel::dismissMessages
                                     )
                                 }
                             }

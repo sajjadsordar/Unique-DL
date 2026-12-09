@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Newspaper
 import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material.icons.rounded.PhotoSizeSelectActual
 import androidx.compose.material.icons.rounded.Splitscreen
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -116,6 +117,7 @@ fun MasterDashboardScreen(
     onOpenAudioGapCutter: () -> Unit = {},
     onOpenVideoSplitter: () -> Unit = {},
     onOpenScriptSplitter: () -> Unit = {},
+    onOpenThumbnailStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -679,6 +681,15 @@ fun MasterDashboardScreen(
                             modifier = Modifier.testTag("home_open_audio_gap_cutter")
                         )
 
+                        // Featured YouTube Thumbnail Studio (16:9 HD Bengali Fonts & Viral Frames)
+                        ThumbnailStudioPromoCard(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenThumbnailStudio()
+                            },
+                            modifier = Modifier.testTag("home_open_thumbnail_studio")
+                        )
+
                         // Featured FB Movie Frame & Part Splitter Studio Card
                         VideoSplitterPromoCard(
                             onClick = {
@@ -1180,6 +1191,105 @@ private fun ScriptSplitterPromoCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = "Open Voice Script Splitter",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThumbnailStudioPromoCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SaasCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .bouncyClickable(onClick = onClick),
+        cornerRadius = 24.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFFEAB308).copy(alpha = 0.18f),
+                            BrandEmerald.copy(alpha = 0.10f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFFEAB308), Color(0xFFDC2626)))
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PhotoSizeSelectActual,
+                    contentDescription = "YT Thumbnail Studio",
+                    tint = Color.White,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(
+                        text = "YT Thumbnail Studio",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = Color(0xFFEAB308).copy(alpha = 0.20f)
+                    ) {
+                        Text(
+                            text = "16:9 HD • ১৬ ফন্ট",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFFEAB308),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "ছবি আপলোড করে হুবহু ভাইরাল স্প্লিট বার, ২-লাইন ও হরর বাংলা থাম্বনেইল বানান",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Open YT Thumbnail Studio",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
