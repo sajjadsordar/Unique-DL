@@ -1264,7 +1264,7 @@ private fun ThumbnailStudioPromoCard(
                         color = Color(0xFFEAB308).copy(alpha = 0.20f)
                     ) {
                         Text(
-                            text = "16:9 HD • ১৬ ফন্ট",
+                            text = "16:9 HD • ২৬+ ফন্ট",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFEAB308),

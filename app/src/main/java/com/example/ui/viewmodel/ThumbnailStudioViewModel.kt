@@ -11,14 +11,20 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.model.CustomFontItem
+import com.example.data.model.OnlineBanglaFontItem
+import com.example.data.model.SavedThumbnailProject
 import com.example.data.model.ThumbnailBanglaFont
+import com.example.data.model.ThumbnailExtraTextLayer
 import com.example.data.model.ThumbnailLayoutStyle
 import com.example.data.model.ThumbnailPreset
 import com.example.data.model.ThumbnailStudioConfig
 import com.example.util.MediaSaver
+import com.example.util.ThumbnailProjectStore
 import com.example.util.ThumbnailStudioRenderer
 import java.io.File
 import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,6 +41,12 @@ data class ThumbnailStudioUiState(
     val photoDisplayName: String = "",
     val previewBitmap: Bitmap? = null,
     val customFonts: List<CustomFontItem> = emptyList(),
+    val downloadingFontId: String? = null,
+    val selectedExtraLayerId: String? = null,
+    val activeProjectId: String? = null,
+    val activeProjectTitle: String = "",
+    val savedProjects: List<SavedThumbnailProject> = emptyList(),
+    val isSavingProject: Boolean = false,
     val isLoadingPhoto: Boolean = false,
     val isSaving: Boolean = false,
     val savedUri: Uri? = null,
@@ -55,6 +67,7 @@ class ThumbnailStudioViewModel(application: Application) : AndroidViewModel(appl
 
     init {
         refreshSavedCustomFonts()
+        refreshSavedProjects()
         schedulePreviewRender(immediate = true)
     }
 
@@ -196,12 +209,19 @@ class ThumbnailStudioViewModel(application: Application) : AndroidViewModel(appl
                 font = preset.font,
                 kickerFont = preset.kickerFont,
                 customFontPath = current.customFontPath,
+                textScale = preset.defaultTextScale,
+                heroWordScale = preset.defaultHeroScale,
+                boxAutoFit = true,
+                manualBoxWidthRatio = 0.78f,
+                boxHeightScale = 1.0f,
+                boxCornerRadius = 0f,
+                boxPaddingScale = 1.0f,
                 textOutlineEnabled = preset.textOutlineEnabled,
                 textOutlineColor = preset.textOutlineColor,
                 glossy3DEffect = preset.glossy3DEffect,
                 shadowIntensity = preset.shadowIntensity,
-                textBlockX = preset.layout.defaultX,
-                textBlockY = preset.layout.defaultY,
+                textBlockX = preset.defaultX,
+                textBlockY = preset.defaultY,
                 showCornerBadge = preset.showCornerBadge,
                 cornerBadgeTop = preset.cornerBadgeTop,
                 cornerBadgeBottom = preset.cornerBadgeBottom,
@@ -282,6 +302,68 @@ class ThumbnailStudioViewModel(application: Application) : AndroidViewModel(appl
         updateConfig { it.copy(customFontPath = filePath) }
     }
 
+    fun downloadOnlineFont(item: OnlineBanglaFontItem) {
+        if (_uiState.value.downloadingFontId != null) return
+        val destFile = File(customFontsDir(), item.fileName)
+        if (destFile.exists() && destFile.length() > 1024L) {
+            selectCustomFont(destFile.absolutePath)
+            _uiState.update { it.copy(statusBanner = "'${item.bengaliName}' ফন্ট চালু করা হয়েছে!") }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update {
+                it.copy(
+                    downloadingFontId = item.id,
+                    errorMessage = null,
+                    statusBanner = null
+                )
+            }
+            try {
+                val conn = (URL(item.downloadUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "UniqueDL-Android/1.0")
+                }
+                val code = conn.responseCode
+                if (code !in 200..299) {
+                    throw IllegalStateException("সার্ভার রেসপন্স $code")
+                }
+                conn.inputStream.use { input ->
+                    FileOutputStream(destFile).use { output ->
+                        input.copyTo(output, bufferSize = 16 * 1024)
+                    }
+                }
+                conn.disconnect()
+
+                val parsed = runCatching { Typeface.createFromFile(destFile) }.getOrNull()
+                if (parsed == null) {
+                    destFile.delete()
+                    throw IllegalStateException("ফন্ট ফাইলটি লোড করা যায়নি।")
+                }
+
+                _uiState.update { state ->
+                    state.copy(
+                        downloadingFontId = null,
+                        config = state.config.copy(customFontPath = destFile.absolutePath),
+                        statusBanner = "'${item.bengaliName}' ডাউনলোড হয়ে থাম্বনেইলে যুক্ত হয়েছে!",
+                        errorMessage = null
+                    )
+                }
+                refreshSavedCustomFonts()
+                schedulePreviewRender(immediate = true)
+            } catch (t: Throwable) {
+                runCatching { destFile.delete() }
+                _uiState.update {
+                    it.copy(
+                        downloadingFontId = null,
+                        errorMessage = "অনলাইন ফন্ট ডাউনলোড ব্যর্থ: ইন্টারনেট চেক করে আবার চেষ্টা করুন।"
+                    )
+                }
+            }
+        }
+    }
+
     fun importCustomFontUri(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
@@ -360,12 +442,346 @@ class ThumbnailStudioViewModel(application: Application) : AndroidViewModel(appl
     fun setShadowIntensity(value: Float) = updateConfig { it.copy(shadowIntensity = value.coerceIn(0f, 1f)) }
 
     fun setTextScale(scale: Float) = updateConfig { it.copy(textScale = scale.coerceIn(0.65f, 1.45f)) }
-    fun setHeroWordScale(scale: Float) = updateConfig { it.copy(heroWordScale = scale.coerceIn(1.5f, 3.0f)) }
+    fun setHeroWordScale(scale: Float) = updateConfig { it.copy(heroWordScale = scale.coerceIn(1.5f, 3.4f)) }
+    fun toggleBoxAutoFit(enabled: Boolean) = updateConfig { it.copy(boxAutoFit = enabled) }
+    fun setManualBoxWidthRatio(ratio: Float) = updateConfig {
+        it.copy(manualBoxWidthRatio = ratio.coerceIn(0.30f, 0.98f), boxAutoFit = false)
+    }
+    fun setBoxHeightScale(scale: Float) = updateConfig { it.copy(boxHeightScale = scale.coerceIn(0.72f, 1.55f)) }
     fun setBoxCornerRadius(radius: Float) = updateConfig { it.copy(boxCornerRadius = radius.coerceIn(0f, 22f)) }
-    fun setBoxPaddingScale(scale: Float) = updateConfig { it.copy(boxPaddingScale = scale.coerceIn(0.7f, 1.4f)) }
+    fun setBoxPaddingScale(scale: Float) = updateConfig { it.copy(boxPaddingScale = scale.coerceIn(0.55f, 1.85f)) }
 
     fun setTextPosition(x: Float, y: Float) = updateConfig(immediate = true) {
         it.copy(textBlockX = x.coerceIn(0.02f, 0.96f), textBlockY = y.coerceIn(0.08f, 0.94f))
+    }
+
+    // --- EXTRA CUSTOM TEXT LAYERS (Horror & Any Template) ---
+    fun addExtraTextLayer(initialText: String = "ভয়ংকর সত্য ঘটনা!") {
+        val current = _uiState.value.config
+        val idx = current.extraTextLayers.size
+        val defaultY = (0.20f + (idx % 4) * 0.14f).coerceIn(0.14f, 0.82f)
+        val defaultX = if (current.layout == ThumbnailLayoutStyle.HORROR_HERO_LEFT) 0.72f else 0.50f
+        val newLayer = ThumbnailExtraTextLayer(
+            text = initialText,
+            x = defaultX,
+            y = defaultY,
+            font = if (!current.layout.usesSolidBoxes) ThumbnailBanglaFont.SHORIF_ADOR else current.font,
+            customFontPath = current.customFontPath,
+            sizeScale = 1.0f,
+            textColor = android.graphics.Color.parseColor("#FFEB00"),
+            bgColor = android.graphics.Color.TRANSPARENT,
+            outlineEnabled = true,
+            outlineColor = android.graphics.Color.BLACK,
+            shadowIntensity = 0.70f,
+            rotationDeg = 0f
+        )
+        _uiState.update { state ->
+            state.copy(
+                selectedExtraLayerId = newLayer.id,
+                config = state.config.copy(extraTextLayers = state.config.extraTextLayers + newLayer),
+                savedUri = null,
+                statusBanner = "নতুন টেক্সট লেয়ার যোগ হয়েছে — প্রিভিউতে টেনে যেকোনো জায়গায় বসান!"
+            )
+        }
+        schedulePreviewRender(immediate = true)
+    }
+
+    fun selectExtraTextLayer(layerId: String?) {
+        _uiState.update { it.copy(selectedExtraLayerId = layerId) }
+    }
+
+    fun updateExtraTextLayer(layerId: String, transform: (ThumbnailExtraTextLayer) -> ThumbnailExtraTextLayer) {
+        updateConfig(immediate = false) { cfg ->
+            cfg.copy(
+                extraTextLayers = cfg.extraTextLayers.map { layer ->
+                    if (layer.id == layerId) transform(layer) else layer
+                }
+            )
+        }
+    }
+
+    fun moveExtraTextLayer(layerId: String, x: Float, y: Float) {
+        updateConfig(immediate = true) { cfg ->
+            cfg.copy(
+                extraTextLayers = cfg.extraTextLayers.map { layer ->
+                    if (layer.id == layerId) {
+                        layer.copy(x = x.coerceIn(0.05f, 0.95f), y = y.coerceIn(0.06f, 0.94f))
+                    } else layer
+                }
+            )
+        }
+    }
+
+    fun duplicateExtraTextLayer(layerId: String) {
+        val original = _uiState.value.config.extraTextLayers.firstOrNull { it.id == layerId } ?: return
+        val copy = original.copy(
+            id = java.util.UUID.randomUUID().toString(),
+            y = (original.y + 0.10f).coerceAtMost(0.90f)
+        )
+        _uiState.update { state ->
+            state.copy(
+                selectedExtraLayerId = copy.id,
+                config = state.config.copy(extraTextLayers = state.config.extraTextLayers + copy),
+                savedUri = null
+            )
+        }
+        schedulePreviewRender(immediate = true)
+    }
+
+    fun deleteExtraTextLayer(layerId: String) {
+        _uiState.update { state ->
+            val updated = state.config.extraTextLayers.filterNot { it.id == layerId }
+            val nextSelected = if (state.selectedExtraLayerId == layerId) updated.lastOrNull()?.id else state.selectedExtraLayerId
+            state.copy(
+                selectedExtraLayerId = nextSelected,
+                config = state.config.copy(extraTextLayers = updated),
+                savedUri = null
+            )
+        }
+        schedulePreviewRender(immediate = true)
+    }
+
+    // --- PERMANENT ON-DEVICE PROJECT FILES (.json + photo + Downloads .udlthumb export/import) ---
+    fun refreshSavedProjects() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = ThumbnailProjectStore.listProjects(appContext)
+            _uiState.update { it.copy(savedProjects = list) }
+        }
+    }
+
+    fun updateActiveProjectTitle(title: String) {
+        _uiState.update { it.copy(activeProjectTitle = title) }
+    }
+
+    fun saveCurrentProject(customTitle: String? = null, saveAsNewCopy: Boolean = false) {
+        if (_uiState.value.isSavingProject) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingProject = true, errorMessage = null, statusBanner = null) }
+            val snap = _uiState.value
+            val titleToUse = (customTitle ?: snap.activeProjectTitle).trim()
+            val targetId = if (saveAsNewCopy) null else snap.activeProjectId
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    ThumbnailProjectStore.saveProject(
+                        context = appContext,
+                        existingId = targetId,
+                        title = titleToUse,
+                        config = snap.config,
+                        sourcePhoto = sourcePhotoBitmap,
+                        photoDisplayName = snap.photoDisplayName,
+                        previewBitmap = snap.previewBitmap
+                    )
+                }
+            }
+            result.onSuccess { saved ->
+                val list = withContext(Dispatchers.IO) { ThumbnailProjectStore.listProjects(appContext) }
+                _uiState.update {
+                    it.copy(
+                        isSavingProject = false,
+                        activeProjectId = saved.id,
+                        activeProjectTitle = saved.title,
+                        savedProjects = list,
+                        statusBanner = "'${saved.title}' প্রজেক্ট ফাইল হিসেবে স্থায়ীভাবে সেভ হয়েছে!"
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProject = false,
+                        errorMessage = err.localizedMessage ?: "প্রজেক্ট সেভ করা যায়নি।"
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadSavedProject(projectId: String) {
+        viewModelScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                ThumbnailProjectStore.loadProject(appContext, projectId)
+            }
+            if (loaded == null) {
+                _uiState.update { it.copy(errorMessage = "প্রজেক্ট ফাইলটি খোলা যায়নি।") }
+                return@launch
+            }
+            sourcePhotoBitmap = loaded.sourcePhoto
+            hasUserEditedText = true
+            _uiState.update {
+                it.copy(
+                    config = loaded.config,
+                    hasPhoto = loaded.sourcePhoto != null,
+                    photoDisplayName = loaded.photoDisplayName,
+                    activeProjectId = loaded.id,
+                    activeProjectTitle = loaded.title,
+                    selectedExtraLayerId = null,
+                    savedUri = null,
+                    errorMessage = null,
+                    statusBanner = "'${loaded.title}' প্রজেক্ট লোড হয়েছে — এখন ইচ্ছামতো এডিট করুন!"
+                )
+            }
+            schedulePreviewRender(immediate = true)
+        }
+    }
+
+    fun deleteSavedProject(projectId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            ThumbnailProjectStore.deleteProject(appContext, projectId)
+            val list = ThumbnailProjectStore.listProjects(appContext)
+            _uiState.update { state ->
+                state.copy(
+                    savedProjects = list,
+                    activeProjectId = if (state.activeProjectId == projectId) null else state.activeProjectId,
+                    statusBanner = "সেভ করা প্রজেক্ট মুছে ফেলা হয়েছে।"
+                )
+            }
+        }
+    }
+
+    fun exportCurrentProjectFileToPhone(customTitle: String? = null) {
+        if (_uiState.value.isSavingProject) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingProject = true, errorMessage = null, statusBanner = null) }
+            val snap = _uiState.value
+            val title = (customTitle ?: snap.activeProjectTitle).trim()
+                .ifBlank { snap.config.primaryText.replace('\n', ' ').trim().ifBlank { "My_Thumbnail" } }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    // Save in internal permanent library too so it appears in the list immediately
+                    val saved = ThumbnailProjectStore.saveProject(
+                        context = appContext,
+                        existingId = snap.activeProjectId,
+                        title = title,
+                        config = snap.config,
+                        sourcePhoto = sourcePhotoBitmap,
+                        photoDisplayName = snap.photoDisplayName,
+                        previewBitmap = snap.previewBitmap
+                    )
+                    val (uri, fileName) = ThumbnailProjectStore.exportProjectFileToDownloads(
+                        context = appContext,
+                        title = saved.title,
+                        config = snap.config,
+                        sourcePhoto = sourcePhotoBitmap,
+                        photoDisplayName = snap.photoDisplayName
+                    )
+                    Triple(saved, uri, fileName)
+                }
+            }
+            result.onSuccess { (saved, uri, fileName) ->
+                val list = withContext(Dispatchers.IO) { ThumbnailProjectStore.listProjects(appContext) }
+                if (uri != null) {
+                    _uiState.update {
+                        it.copy(
+                            isSavingProject = false,
+                            activeProjectId = saved.id,
+                            activeProjectTitle = saved.title,
+                            savedProjects = list,
+                            statusBanner = "ফাইল সেভ হয়েছে: Downloads/UniqueDL_Projects/$fileName"
+                        )
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            isSavingProject = false,
+                            savedProjects = list,
+                            errorMessage = "ডাউনলোড ফোল্ডারে ফাইল এক্সপোর্ট করা যায়নি।"
+                        )
+                    }
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProject = false,
+                        errorMessage = err.localizedMessage ?: "প্রজেক্ট ফাইল এক্সপোর্ট ব্যর্থ হয়েছে।"
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportSavedProjectToPhone(projectId: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingProject = true, errorMessage = null, statusBanner = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val loaded = ThumbnailProjectStore.loadProject(appContext, projectId)
+                        ?: throw IllegalStateException("প্রজেক্ট পাওয়া যায়নি।")
+                    val (uri, fileName) = ThumbnailProjectStore.exportProjectFileToDownloads(
+                        context = appContext,
+                        title = loaded.title,
+                        config = loaded.config,
+                        sourcePhoto = loaded.sourcePhoto,
+                        photoDisplayName = loaded.photoDisplayName
+                    )
+                    loaded.sourcePhoto?.recycle()
+                    uri to fileName
+                }
+            }
+            result.onSuccess { (uri, fileName) ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProject = false,
+                        statusBanner = if (uri != null) "ডাউনলোডে ফাইল সেভ হয়েছে: UniqueDL_Projects/$fileName" else null,
+                        errorMessage = if (uri == null) "ফাইল এক্সপোর্ট করা যায়নি।" else null
+                    )
+                }
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProject = false,
+                        errorMessage = err.localizedMessage ?: "ফাইল এক্সপোর্ট ব্যর্থ হয়েছে।"
+                    )
+                }
+            }
+        }
+    }
+
+    fun importProjectFileUri(uri: Uri) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSavingProject = true, errorMessage = null, statusBanner = null) }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val loaded = ThumbnailProjectStore.importProjectFromUri(appContext, uri)
+                        ?: throw IllegalStateException("সঠিক .udlthumb প্রজেক্ট ফাইল সিলেক্ট করুন।")
+                    val saved = ThumbnailProjectStore.saveProject(
+                        context = appContext,
+                        existingId = null,
+                        title = loaded.title,
+                        config = loaded.config,
+                        sourcePhoto = loaded.sourcePhoto,
+                        photoDisplayName = loaded.photoDisplayName,
+                        previewBitmap = null
+                    )
+                    val list = ThumbnailProjectStore.listProjects(appContext)
+                    Triple(loaded, saved, list)
+                }
+            }
+            result.onSuccess { (loaded, saved, list) ->
+                sourcePhotoBitmap = loaded.sourcePhoto
+                hasUserEditedText = true
+                _uiState.update {
+                    it.copy(
+                        isSavingProject = false,
+                        config = loaded.config,
+                        hasPhoto = loaded.sourcePhoto != null,
+                        photoDisplayName = loaded.photoDisplayName,
+                        activeProjectId = saved.id,
+                        activeProjectTitle = saved.title,
+                        savedProjects = list,
+                        selectedExtraLayerId = null,
+                        savedUri = null,
+                        statusBanner = "'${saved.title}' ফাইল থেকে লোড ও সেভ হয়েছে!"
+                    )
+                }
+                schedulePreviewRender(immediate = true)
+            }.onFailure { err ->
+                _uiState.update {
+                    it.copy(
+                        isSavingProject = false,
+                        errorMessage = err.localizedMessage ?: "প্রজেক্ট ফাইলটি পড়া যায়নি।"
+                    )
+                }
+            }
+        }
     }
 
     fun toggleCornerBadge(enabled: Boolean) = updateConfig { it.copy(showCornerBadge = enabled) }

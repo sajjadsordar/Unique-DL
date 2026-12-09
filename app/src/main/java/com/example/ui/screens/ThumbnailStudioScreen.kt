@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FolderSpecial
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -71,7 +72,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.model.OnlineBanglaFontItem
 import com.example.data.model.ThumbnailBanglaFont
+import com.example.data.model.ThumbnailExtraTextLayer
 import com.example.data.model.ThumbnailLayoutStyle
 import com.example.data.model.ThumbnailPreset
 import com.example.ui.theme.BrandEmerald
@@ -95,12 +98,19 @@ fun ThumbnailStudioScreen(
     onPrimaryTextChange: (String) -> Unit,
     onSecondaryTextChange: (String) -> Unit,
     onApplySampleTexts: (String, String) -> Unit,
+    onAddExtraLayer: (String) -> Unit,
+    onSelectExtraLayer: (String?) -> Unit,
+    onUpdateExtraLayer: (String, (ThumbnailExtraTextLayer) -> ThumbnailExtraTextLayer) -> Unit,
+    onMoveExtraLayer: (String, Float, Float) -> Unit,
+    onDuplicateExtraLayer: (String) -> Unit,
+    onDeleteExtraLayer: (String) -> Unit,
     onSwapColors: () -> Unit,
     onSelectFont: (ThumbnailBanglaFont) -> Unit,
     onSelectKickerFont: (ThumbnailBanglaFont) -> Unit,
     onImportCustomFontUri: (Uri) -> Unit,
     onSelectCustomFont: (String) -> Unit,
     onDeleteCustomFont: (String) -> Unit,
+    onDownloadOnlineFont: (OnlineBanglaFontItem) -> Unit,
     onSetBox1Bg: (Int) -> Unit,
     onSetBox1Text: (Int) -> Unit,
     onSetBox2Bg: (Int) -> Unit,
@@ -114,6 +124,10 @@ fun ThumbnailStudioScreen(
     onSetShadowIntensity: (Float) -> Unit,
     onSetTextScale: (Float) -> Unit,
     onSetHeroWordScale: (Float) -> Unit,
+    onToggleBoxAutoFit: (Boolean) -> Unit,
+    onSetManualBoxWidth: (Float) -> Unit,
+    onSetBoxHeightScale: (Float) -> Unit,
+    onSetBoxPaddingScale: (Float) -> Unit,
     onSetBoxCornerRadius: (Float) -> Unit,
     onSetTextPosition: (Float, Float) -> Unit,
     onToggleCornerBadge: (Boolean) -> Unit,
@@ -128,6 +142,13 @@ fun ThumbnailStudioScreen(
     onSetWatermarkText: (String) -> Unit,
     onSetWatermarkColor: (Int) -> Unit,
     onSetWatermarkAlpha: (Float) -> Unit,
+    onProjectTitleChange: (String) -> Unit,
+    onSaveProject: (Boolean) -> Unit,
+    onLoadProject: (String) -> Unit,
+    onDeleteProject: (String) -> Unit,
+    onExportProjectFileToDownloads: () -> Unit,
+    onExportSavedProjectToDownloads: (String) -> Unit,
+    onImportProjectFileUri: (Uri) -> Unit,
     onSaveHd: (((Uri) -> Unit)?) -> Unit,
     onDismissMessages: () -> Unit,
     modifier: Modifier = Modifier
@@ -171,6 +192,22 @@ fun ThumbnailStudioScreen(
             )
         }
         fontPickerLauncher.launch(intent)
+    }
+
+    val projectFilePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        onImportProjectFileUri(uri)
+    }
+
+    val openProjectFilePicker: () -> Unit = {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        }
+        projectFilePickerLauncher.launch(intent)
     }
 
     Column(
@@ -274,7 +311,9 @@ fun ThumbnailStudioScreen(
                 StickyThumbnailPreviewCanvas(
                     uiState = uiState,
                     isDragMode = isDragMode,
-                    onDragPosition = onSetTextPosition,
+                    onDragMainPosition = onSetTextPosition,
+                    onDragExtraLayerPosition = onMoveExtraLayer,
+                    onSelectMainTarget = { onSelectExtraLayer(null) },
                     onPickPhoto = openLocalPhotoPicker,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -358,7 +397,7 @@ fun ThumbnailStudioScreen(
                     }
                 }
 
-                // 3-Tab Studio Switcher (pinned right beneath sticky preview for instant access!)
+                // 4-Tab Studio Switcher (pinned right beneath sticky preview for instant access!)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -366,10 +405,10 @@ fun ThumbnailStudioScreen(
                         .clip(RoundedCornerShape(13.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
                         .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     StudioTabPill(
-                        label = "লেখা ও ফন্ট",
+                        label = "লেখা",
                         icon = Icons.Rounded.TextFields,
                         selected = activeTab == 0,
                         onClick = { activeTab = 0 },
@@ -378,7 +417,7 @@ fun ThumbnailStudioScreen(
                             .testTag("thumb_tab_text")
                     )
                     StudioTabPill(
-                        label = "কালার ও বর্ডার",
+                        label = "কালার",
                         icon = Icons.Rounded.Palette,
                         selected = activeTab == 1,
                         onClick = { activeTab = 1 },
@@ -387,13 +426,22 @@ fun ThumbnailStudioScreen(
                             .testTag("thumb_tab_colors")
                     )
                     StudioTabPill(
-                        label = "পজিশন ও ফটো",
+                        label = "ফটো",
                         icon = Icons.Rounded.Tune,
                         selected = activeTab == 2,
                         onClick = { activeTab = 2 },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("thumb_tab_position")
+                    )
+                    StudioTabPill(
+                        label = if (uiState.savedProjects.isEmpty()) "প্রজেক্ট" else "ফাইল (${uiState.savedProjects.size})",
+                        icon = Icons.Rounded.FolderSpecial,
+                        selected = activeTab == 3,
+                        onClick = { activeTab = 3 },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("thumb_tab_projects")
                     )
                 }
             }
@@ -470,16 +518,28 @@ fun ThumbnailStudioScreen(
                         0 -> ThumbnailTextStyleTab(
                             config = uiState.config,
                             customFonts = uiState.customFonts,
+                            downloadingFontId = uiState.downloadingFontId,
+                            selectedExtraLayerId = uiState.selectedExtraLayerId,
                             onApplyPreset = onApplyPreset,
                             onSelectLayout = onSelectLayout,
                             onPrimaryTextChange = onPrimaryTextChange,
                             onSecondaryTextChange = onSecondaryTextChange,
                             onApplySampleTexts = onApplySampleTexts,
+                            onAddExtraLayer = onAddExtraLayer,
+                            onSelectExtraLayer = onSelectExtraLayer,
+                            onUpdateExtraLayer = onUpdateExtraLayer,
+                            onDuplicateExtraLayer = onDuplicateExtraLayer,
+                            onDeleteExtraLayer = onDeleteExtraLayer,
+                            onActivateDragForLayer = { layerId ->
+                                onSelectExtraLayer(layerId)
+                                isDragMode = true
+                            },
                             onSelectFont = onSelectFont,
                             onSelectKickerFont = onSelectKickerFont,
                             onPickCustomFont = openFontPicker,
                             onSelectCustomFont = onSelectCustomFont,
                             onDeleteCustomFont = onDeleteCustomFont,
+                            onDownloadOnlineFont = onDownloadOnlineFont,
                             onToggleCornerBadge = onToggleCornerBadge,
                             onCornerBadgeTopChange = onCornerBadgeTopChange,
                             onCornerBadgeBottomChange = onCornerBadgeBottomChange,
@@ -502,10 +562,14 @@ fun ThumbnailStudioScreen(
                             onSetShadowIntensity = onSetShadowIntensity,
                             onSetTextScale = onSetTextScale,
                             onSetHeroWordScale = onSetHeroWordScale,
+                            onToggleBoxAutoFit = onToggleBoxAutoFit,
+                            onSetManualBoxWidth = onSetManualBoxWidth,
+                            onSetBoxHeightScale = onSetBoxHeightScale,
+                            onSetBoxPaddingScale = onSetBoxPaddingScale,
                             onSetBoxCornerRadius = onSetBoxCornerRadius
                         )
 
-                        else -> ThumbnailPositionPhotoTab(
+                        2 -> ThumbnailPositionPhotoTab(
                             config = uiState.config,
                             isSaving = uiState.isSaving,
                             onSetTextPosition = onSetTextPosition,
@@ -527,6 +591,24 @@ fun ThumbnailStudioScreen(
                                 }
                             }
                         )
+
+                        else -> ThumbnailProjectsTab(
+                            activeProjectId = uiState.activeProjectId,
+                            activeProjectTitle = uiState.activeProjectTitle,
+                            defaultTitleHint = uiState.config.primaryText.replace('\n', ' ').trim(),
+                            savedProjects = uiState.savedProjects,
+                            isSavingProject = uiState.isSavingProject,
+                            onProjectTitleChange = onProjectTitleChange,
+                            onSaveProject = onSaveProject,
+                            onExportProjectFileToDownloads = onExportProjectFileToDownloads,
+                            onPickProjectFileToImport = openProjectFilePicker,
+                            onLoadProject = { pid ->
+                                onLoadProject(pid)
+                                activeTab = 0
+                            },
+                            onExportSavedProject = onExportSavedProjectToDownloads,
+                            onDeleteProject = onDeleteProject
+                        )
                     }
                 }
 
@@ -542,14 +624,21 @@ fun ThumbnailStudioScreen(
 private fun StickyThumbnailPreviewCanvas(
     uiState: ThumbnailStudioUiState,
     isDragMode: Boolean,
-    onDragPosition: (Float, Float) -> Unit,
+    onDragMainPosition: (Float, Float) -> Unit,
+    onDragExtraLayerPosition: (String, Float, Float) -> Unit,
+    onSelectMainTarget: () -> Unit,
     onPickPhoto: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var boxSize by remember { mutableStateOf(IntSize.Zero) }
-    val latestX by rememberUpdatedState(uiState.config.textBlockX)
-    val latestY by rememberUpdatedState(uiState.config.textBlockY)
-    val latestOnDrag by rememberUpdatedState(onDragPosition)
+    val selectedExtra = remember(uiState.config.extraTextLayers, uiState.selectedExtraLayerId) {
+        uiState.config.extraTextLayers.firstOrNull { it.id == uiState.selectedExtraLayerId }
+    }
+    val latestSelectedExtra by rememberUpdatedState(selectedExtra)
+    val latestMainX by rememberUpdatedState(uiState.config.textBlockX)
+    val latestMainY by rememberUpdatedState(uiState.config.textBlockY)
+    val latestOnDragMain by rememberUpdatedState(onDragMainPosition)
+    val latestOnDragExtra by rememberUpdatedState(onDragExtraLayerPosition)
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -571,9 +660,16 @@ private fun StickyThumbnailPreviewCanvas(
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
                                 if (boxSize.width > 0 && boxSize.height > 0) {
-                                    val nx = (latestX + dragAmount.x / boxSize.width.toFloat()).coerceIn(0.02f, 0.96f)
-                                    val ny = (latestY + dragAmount.y / boxSize.height.toFloat()).coerceIn(0.08f, 0.94f)
-                                    latestOnDrag(nx, ny)
+                                    val extra = latestSelectedExtra
+                                    if (extra != null) {
+                                        val nx = (extra.x + dragAmount.x / boxSize.width.toFloat()).coerceIn(0.05f, 0.95f)
+                                        val ny = (extra.y + dragAmount.y / boxSize.height.toFloat()).coerceIn(0.06f, 0.94f)
+                                        latestOnDragExtra(extra.id, nx, ny)
+                                    } else {
+                                        val nx = (latestMainX + dragAmount.x / boxSize.width.toFloat()).coerceIn(0.02f, 0.96f)
+                                        val ny = (latestMainY + dragAmount.y / boxSize.height.toFloat()).coerceIn(0.08f, 0.94f)
+                                        latestOnDragMain(nx, ny)
+                                    }
                                 }
                             }
                         }
@@ -626,20 +722,42 @@ private fun StickyThumbnailPreviewCanvas(
             }
 
             if (isDragMode) {
-                Surface(
-                    shape = RoundedCornerShape(99.dp),
-                    color = EmeraldSuccess.copy(alpha = 0.92f),
+                Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
-                        .padding(top = 8.dp)
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "আঙুল দিয়ে টেনে লেখা সরান",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = EmeraldSuccess.copy(alpha = 0.92f)
+                    ) {
+                        val targetName = selectedExtra?.text?.replace('\n', ' ')?.trim()?.take(14)?.ifBlank { "লেয়ার" }
+                        Text(
+                            text = if (targetName != null) "টেনে সরান: $targetName" else "আঙুল দিয়ে টেনে মূল লেখা সরান",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+                    if (selectedExtra != null) {
+                        Surface(
+                            onClick = onSelectMainTarget,
+                            shape = RoundedCornerShape(99.dp),
+                            color = Color.Black.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f))
+                        ) {
+                            Text(
+                                text = "মূল লেখা",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                 }
             }
 

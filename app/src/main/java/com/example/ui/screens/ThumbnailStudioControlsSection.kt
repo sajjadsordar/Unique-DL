@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -42,7 +43,11 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,8 +61,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.CustomFontItem
+import com.example.data.model.OnlineBanglaFontCatalog
+import com.example.data.model.OnlineBanglaFontItem
 import com.example.data.model.ThumbnailBanglaFont
 import com.example.data.model.ThumbnailColorPalettes
+import com.example.data.model.ThumbnailExtraTextLayer
+import com.example.data.model.ThumbnailFontCategory
 import com.example.data.model.ThumbnailLayoutStyle
 import com.example.data.model.ThumbnailPreset
 import com.example.data.model.ThumbnailStudioConfig
@@ -74,21 +83,32 @@ import kotlin.math.roundToInt
 fun ThumbnailTextStyleTab(
     config: ThumbnailStudioConfig,
     customFonts: List<CustomFontItem>,
+    downloadingFontId: String?,
+    selectedExtraLayerId: String?,
     onApplyPreset: (ThumbnailPreset) -> Unit,
     onSelectLayout: (ThumbnailLayoutStyle) -> Unit,
     onPrimaryTextChange: (String) -> Unit,
     onSecondaryTextChange: (String) -> Unit,
     onApplySampleTexts: (String, String) -> Unit,
+    onAddExtraLayer: (String) -> Unit,
+    onSelectExtraLayer: (String?) -> Unit,
+    onUpdateExtraLayer: (String, (ThumbnailExtraTextLayer) -> ThumbnailExtraTextLayer) -> Unit,
+    onDuplicateExtraLayer: (String) -> Unit,
+    onDeleteExtraLayer: (String) -> Unit,
+    onActivateDragForLayer: (String) -> Unit,
     onSelectFont: (ThumbnailBanglaFont) -> Unit,
     onSelectKickerFont: (ThumbnailBanglaFont) -> Unit,
     onPickCustomFont: () -> Unit,
     onSelectCustomFont: (String) -> Unit,
     onDeleteCustomFont: (String) -> Unit,
+    onDownloadOnlineFont: (OnlineBanglaFontItem) -> Unit,
     onToggleCornerBadge: (Boolean) -> Unit,
     onCornerBadgeTopChange: (String) -> Unit,
     onCornerBadgeBottomChange: (String) -> Unit,
     onCornerBadgeTopColorChange: (Int) -> Unit
 ) {
+    var selectedFontCategory by rememberSaveable { mutableStateOf(ThumbnailFontCategory.ALL) }
+    var showOnlineStore by rememberSaveable { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // 1. Visual Preset Gallery (Replicating all viral Bangladeshi YouTube movie-recap styles)
         SaasCard(cornerRadius = 20.dp) {
@@ -104,7 +124,7 @@ fun ThumbnailTextStyleTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "১-ট্যাপ থাম্বনেইল ডিজাইন (৯টি রেডি স্টাইল)",
+                        text = "১-ট্যাপ থাম্বনেইল ডিজাইন (১০টি রেডি স্টাইল)",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -239,7 +259,20 @@ fun ThumbnailTextStyleTab(
             }
         }
 
-        // 3. 16 Bengali Display Fonts + Custom TTF/OTF Importer
+        // 2B. Extra Custom Text Layers (Horror & Any Template!)
+        ExtraTextLayersCard(
+            layers = config.extraTextLayers,
+            selectedLayerId = selectedExtraLayerId,
+            customFonts = customFonts,
+            onAddLayer = onAddExtraLayer,
+            onSelectLayer = onSelectExtraLayer,
+            onUpdateLayer = onUpdateExtraLayer,
+            onDuplicateLayer = onDuplicateExtraLayer,
+            onDeleteLayer = onDeleteExtraLayer,
+            onActivateDragForLayer = onActivateDragForLayer
+        )
+
+        // 3. 26 Authentic Bengali Display Fonts + 1-Tap Online Free Font Store + Custom TTF Importer
         SaasCard(cornerRadius = 20.dp) {
             Column(
                 modifier = Modifier
@@ -254,13 +287,13 @@ fun ThumbnailTextStyleTab(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "বাংলা ফন্ট লাইব্রেরি (১৬টি + কাস্টম TTF)",
+                            text = "বাংলা প্রো ফন্ট (২৬টি অফলাইন + অনলাইন স্টোর)",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "প্রতিটি ফন্টের আসল রূপ দেখে সিলেক্ট করুন অথবা নিজের .TTF ফন্ট দিন",
+                            text = "হিন্দ বোল্ড, কোহিনূর, শরীফ, লিপিঘর, হরর ও ক্যালিগ্রাফি ফন্ট",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -284,7 +317,7 @@ fun ThumbnailTextStyleTab(
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = ".TTF ফন্ট",
+                                text = ".TTF",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = BrandEmerald
@@ -293,7 +326,133 @@ fun ThumbnailTextStyleTab(
                     }
                 }
 
-                // User's imported custom .ttf/.otf fonts (shared with Video Studio!)
+                // Category filter chips + Online Font Store toggle
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(ThumbnailFontCategory.entries, key = { it.name }) { cat ->
+                        val active = !showOnlineStore && selectedFontCategory == cat
+                        Surface(
+                            onClick = {
+                                showOnlineStore = false
+                                selectedFontCategory = cat
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (active) BrandEmerald else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(
+                                1.dp,
+                                if (active) BrandEmerald else MaterialTheme.colorScheme.outlineVariant
+                            )
+                        ) {
+                            Text(
+                                text = cat.bengaliLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = if (active) Color.White else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    item(key = "online_font_store_tab") {
+                        Surface(
+                            onClick = { showOnlineStore = !showOnlineStore },
+                            shape = RoundedCornerShape(9.dp),
+                            color = if (showOnlineStore) EmeraldSuccess else EmeraldSuccess.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, EmeraldSuccess.copy(alpha = 0.55f)),
+                            modifier = Modifier.testTag("thumb_online_font_store_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDownload,
+                                    contentDescription = null,
+                                    tint = if (showOnlineStore) Color.White else EmeraldSuccess,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "আরো ১৬+ ফ্রি ডাউনলোড",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (showOnlineStore) Color.White else EmeraldSuccess
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Online 1-Tap Free Bangladeshi Unicode Font Downloader
+                if (showOnlineStore) {
+                    val installedFileNames = remember(customFonts) {
+                        customFonts.map { File(it.filePath).name }.toSet()
+                    }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(OnlineBanglaFontCatalog.fonts, key = { it.id }) { item ->
+                            val isInstalled = installedFileNames.contains(item.fileName)
+                            val isDownloading = downloadingFontId == item.id
+                            val isSelected = config.customFontPath?.endsWith(item.fileName) == true
+                            Surface(
+                                onClick = { onDownloadOnlineFont(item) },
+                                shape = RoundedCornerShape(12.dp),
+                                color = when {
+                                    isSelected -> BrandEmerald
+                                    isInstalled -> EmeraldSuccess.copy(alpha = 0.14f)
+                                    else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    when {
+                                        isSelected -> BrandEmerald
+                                        isInstalled -> EmeraldSuccess
+                                        else -> MaterialTheme.colorScheme.outlineVariant
+                                    }
+                                ),
+                                modifier = Modifier.testTag("thumb_online_font_${item.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = item.bengaliName,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (isInstalled) "${item.styleHint} • ডাউনলোডেড ✓" else "${item.styleHint} • ফ্রি ডাউনলোড",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontSize = 10.sp,
+                                            color = if (isSelected) Color.White.copy(alpha = 0.86f) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (isDownloading) {
+                                        CircularProgressIndicator(
+                                            strokeWidth = 2.dp,
+                                            color = BrandEmerald,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (isInstalled) Icons.Rounded.Check else Icons.Rounded.CloudDownload,
+                                            contentDescription = null,
+                                            tint = when {
+                                                isSelected -> Color.White
+                                                isInstalled -> EmeraldSuccess
+                                                else -> BrandEmerald
+                                            },
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // User's downloaded / imported custom .ttf/.otf fonts (shared with Video Studio!)
                 if (customFonts.isNotEmpty()) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(customFonts, key = { it.filePath }) { item ->
@@ -320,7 +479,6 @@ fun ThumbnailTextStyleTab(
                                             text = "অআ বাংলা",
                                             fontFamily = customFamily,
                                             fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
                                             color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
@@ -351,9 +509,16 @@ fun ThumbnailTextStyleTab(
                     }
                 }
 
-                // 16 Built-in Bengali Font Cards showing real Bengali glyph preview!
+                // 26 Built-in Authentic Bengali Font Cards showing REAL glyph preview!
+                val visibleFonts = remember(selectedFontCategory) {
+                    if (selectedFontCategory == ThumbnailFontCategory.ALL) {
+                        ThumbnailBanglaFont.entries
+                    } else {
+                        ThumbnailBanglaFont.entries.filter { it.category == selectedFontCategory }
+                    }
+                }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(ThumbnailBanglaFont.entries, key = { it.name }) { font ->
+                    items(visibleFonts, key = { it.name }) { font ->
                         val selected = config.customFontPath == null && config.font == font
                         val previewFamily = remember(font.fontRes) {
                             FontFamily(Font(font.fontRes))
@@ -369,14 +534,13 @@ fun ThumbnailTextStyleTab(
                             modifier = Modifier.testTag("thumb_font_${font.name.lowercase()}")
                         ) {
                             Column(
-                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
                                     text = "ভয়ানক গল্প",
                                     fontFamily = previewFamily,
-                                    fontWeight = if (font.forceBold) FontWeight.Bold else FontWeight.Normal,
-                                    fontSize = 14.sp,
+                                    fontSize = 15.sp,
                                     color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1
                                 )
@@ -401,7 +565,7 @@ fun ThumbnailTextStyleTab(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        items(ThumbnailBanglaFont.entries.take(10), key = { "k_${it.name}" }) { font ->
+                        items(ThumbnailBanglaFont.entries, key = { "k_${it.name}" }) { font ->
                             val selected = config.kickerFont == font
                             Surface(
                                 onClick = { onSelectKickerFont(font) },
@@ -484,7 +648,7 @@ fun ThumbnailTextStyleTab(
                             modifier = Modifier.weight(1f)
                         )
                     }
-                    ColorSwatchRow(
+                    ThumbnailColorSwatchRow(
                         label = "ট্যাগের উপরের কালার",
                         colors = ThumbnailColorPalettes.textColors,
                         selectedColor = config.cornerBadgeTopColor,
@@ -516,6 +680,10 @@ fun ThumbnailColorsBorderTab(
     onSetShadowIntensity: (Float) -> Unit,
     onSetTextScale: (Float) -> Unit,
     onSetHeroWordScale: (Float) -> Unit,
+    onToggleBoxAutoFit: (Boolean) -> Unit,
+    onSetManualBoxWidth: (Float) -> Unit,
+    onSetBoxHeightScale: (Float) -> Unit,
+    onSetBoxPaddingScale: (Float) -> Unit,
     onSetBoxCornerRadius: (Float) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -565,25 +733,25 @@ fun ThumbnailColorsBorderTab(
                     }
                 }
 
-                ColorSwatchRow(
+                ThumbnailColorSwatchRow(
                     label = "১ম অংশ / লাইনের ব্যাকগ্রাউন্ড কালার",
                     colors = ThumbnailColorPalettes.boxColors,
                     selectedColor = config.box1BgColor,
                     onSelect = onSetBox1Bg
                 )
-                ColorSwatchRow(
+                ThumbnailColorSwatchRow(
                     label = "১ম অংশ / লাইনের লেখার কালার",
                     colors = ThumbnailColorPalettes.textColors,
                     selectedColor = config.box1TextColor,
                     onSelect = onSetBox1Text
                 )
-                ColorSwatchRow(
+                ThumbnailColorSwatchRow(
                     label = "২য় অংশ / লাইনের ব্যাকগ্রাউন্ড কালার",
                     colors = ThumbnailColorPalettes.boxColors,
                     selectedColor = config.box2BgColor,
                     onSelect = onSetBox2Bg
                 )
-                ColorSwatchRow(
+                ThumbnailColorSwatchRow(
                     label = "২য় অংশ / লাইনের লেখার কালার",
                     colors = ThumbnailColorPalettes.textColors,
                     selectedColor = config.box2TextColor,
@@ -626,13 +794,13 @@ fun ThumbnailColorsBorderTab(
                 }
 
                 if (config.borderEnabled) {
-                    ColorSwatchRow(
+                    ThumbnailColorSwatchRow(
                         label = "বর্ডার কালার",
                         colors = ThumbnailColorPalettes.borderColors,
                         selectedColor = config.borderColor,
                         onSelect = onSetBorderColor
                     )
-                    LabeledSliderRow(
+                    ThumbnailLabeledSliderRow(
                         label = "বর্ডার পুরুত্ব",
                         valueText = "${(config.borderThickness * 100).roundToInt()}%",
                         value = config.borderThickness,
@@ -658,7 +826,7 @@ fun ThumbnailColorsBorderTab(
                     color = MaterialTheme.colorScheme.onSurface
                 )
 
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "লেখার সাইজ",
                     valueText = "${(config.textScale * 100).roundToInt()}%",
                     value = config.textScale,
@@ -669,15 +837,72 @@ fun ThumbnailColorsBorderTab(
                 if (config.layout == ThumbnailLayoutStyle.HORROR_HERO_LEFT ||
                     config.layout == ThumbnailLayoutStyle.HORROR_HERO_RIGHT
                 ) {
-                    LabeledSliderRow(
+                    ThumbnailLabeledSliderRow(
                         label = "বড় হিরো শব্দের সাইজ",
                         valueText = "${"%.1f".format(config.heroWordScale)}x",
                         value = config.heroWordScale,
-                        range = 1.5f..3.0f,
+                        range = 1.5f..3.4f,
                         onValueChange = onSetHeroWordScale
                     )
                 } else {
-                    LabeledSliderRow(
+                    // Auto-Fit vs Manual Background Box Width & Height controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "অটো-ফিট ব্যাকগ্রাউন্ড বক্স",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = if (config.boxAutoFit) {
+                                    "চালু: নতুন লেখা অনুযায়ী বক্স অটো ছোট-বড় হবে"
+                                } else {
+                                    "ম্যানুয়াল: নিচের স্লাইডার দিয়ে বক্সের প্রস্থ সেট করুন"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = config.boxAutoFit,
+                            onCheckedChange = onToggleBoxAutoFit,
+                            colors = SwitchDefaults.colors(checkedTrackColor = BrandEmerald),
+                            modifier = Modifier.testTag("thumb_box_autofit_switch")
+                        )
+                    }
+
+                    if (!config.boxAutoFit) {
+                        ThumbnailLabeledSliderRow(
+                            label = "বক্সের প্রস্থ (ম্যানুয়াল Width)",
+                            valueText = "${(config.manualBoxWidthRatio * 100).roundToInt()}%",
+                            value = config.manualBoxWidthRatio,
+                            range = 0.30f..0.98f,
+                            onValueChange = onSetManualBoxWidth
+                        )
+                    } else {
+                        ThumbnailLabeledSliderRow(
+                            label = "বক্সের দুই পাশের ফাঁকা (Side Padding)",
+                            valueText = "${(config.boxPaddingScale * 100).roundToInt()}%",
+                            value = config.boxPaddingScale,
+                            range = 0.55f..1.85f,
+                            onValueChange = onSetBoxPaddingScale
+                        )
+                    }
+
+                    ThumbnailLabeledSliderRow(
+                        label = "ব্যাকগ্রাউন্ড বক্সের উচ্চতা (Height)",
+                        valueText = "${(config.boxHeightScale * 100).roundToInt()}%",
+                        value = config.boxHeightScale,
+                        range = 0.72f..1.55f,
+                        onValueChange = onSetBoxHeightScale
+                    )
+
+                    ThumbnailLabeledSliderRow(
                         label = "বক্স কর্নার রাউন্ড",
                         valueText = "${config.boxCornerRadius.roundToInt()}px",
                         value = config.boxCornerRadius,
@@ -686,7 +911,7 @@ fun ThumbnailColorsBorderTab(
                     )
                 }
 
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "শ্যাডো গভীরতা",
                     valueText = "${(config.shadowIntensity * 100).roundToInt()}%",
                     value = config.shadowIntensity,
@@ -731,7 +956,7 @@ fun ThumbnailColorsBorderTab(
                 }
 
                 if (config.textOutlineEnabled) {
-                    ColorSwatchRow(
+                    ThumbnailColorSwatchRow(
                         label = "আউটলাইন কালার",
                         colors = ThumbnailColorPalettes.textColors.take(8),
                         selectedColor = config.textOutlineColor,
@@ -780,11 +1005,12 @@ fun ThumbnailPositionPhotoTab(
 
                 val quickAnchors = remember {
                     listOf(
-                        Triple("নিচ-মাঝে", 0.50f, 0.88f),
-                        Triple("নিচ-বামে", 0.05f, 0.84f),
-                        Triple("উপর-বামে", 0.05f, 0.14f),
-                        Triple("মাঝ-বামে", 0.24f, 0.52f),
-                        Triple("মাঝ-ডানে", 0.76f, 0.52f)
+                        Triple("স্প্লিট রেফ", 0.50f, 0.81f),
+                        Triple("নিচ-মাঝে", 0.50f, 0.895f),
+                        Triple("নিচ-বামে", 0.036f, 0.822f),
+                        Triple("উপর-বামে", 0.031f, 0.172f),
+                        Triple("হরর বামে", 0.24f, 0.50f),
+                        Triple("হরর ডানে", 0.76f, 0.50f)
                     )
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -806,14 +1032,14 @@ fun ThumbnailPositionPhotoTab(
                     }
                 }
 
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "ডানে ↔ বামে (X)",
                     valueText = "${(config.textBlockX * 100).roundToInt()}%",
                     value = config.textBlockX,
                     range = 0.02f..0.95f,
                     onValueChange = { onSetTextPosition(it, config.textBlockY) }
                 )
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "উপরে ↕ নিচে (Y)",
                     valueText = "${(config.textBlockY * 100).roundToInt()}%",
                     value = config.textBlockY,
@@ -837,7 +1063,7 @@ fun ThumbnailPositionPhotoTab(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "ফটো জুম",
                     valueText = "${"%.2f".format(config.photoZoom)}x",
                     value = config.photoZoom,
@@ -845,14 +1071,14 @@ fun ThumbnailPositionPhotoTab(
                     onValueChange = onSetPhotoZoom
                 )
                 if (config.photoZoom > 1.02f) {
-                    LabeledSliderRow(
+                    ThumbnailLabeledSliderRow(
                         label = "ছবি ডানে-বামে",
                         valueText = "${(config.photoOffsetX * 100).roundToInt()}%",
                         value = config.photoOffsetX,
                         range = 0f..1f,
                         onValueChange = { onSetPhotoOffset(it, config.photoOffsetY) }
                     )
-                    LabeledSliderRow(
+                    ThumbnailLabeledSliderRow(
                         label = "ছবি উপরে-নিচে",
                         valueText = "${(config.photoOffsetY * 100).roundToInt()}%",
                         value = config.photoOffsetY,
@@ -860,21 +1086,21 @@ fun ThumbnailPositionPhotoTab(
                         onValueChange = { onSetPhotoOffset(config.photoOffsetX, it) }
                     )
                 }
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "সিনেমা কনট্রাস্ট",
                     valueText = "${(config.photoContrast * 100).roundToInt()}%",
                     value = config.photoContrast,
                     range = 0.85f..1.40f,
                     onValueChange = onSetPhotoContrast
                 )
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "কালার ভাইব্রেন্স",
                     valueText = "${(config.photoSaturation * 100).roundToInt()}%",
                     value = config.photoSaturation,
                     range = 0.55f..1.45f,
                     onValueChange = onSetPhotoSaturation
                 )
-                LabeledSliderRow(
+                ThumbnailLabeledSliderRow(
                     label = "ডার্ক ভিনিয়েট (লেখা স্পষ্ট করতে)",
                     valueText = "${(config.vignetteIntensity * 100).roundToInt()}%",
                     value = config.vignetteIntensity,
@@ -908,13 +1134,13 @@ fun ThumbnailPositionPhotoTab(
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (config.watermarkText.isNotBlank()) {
-                    ColorSwatchRow(
+                    ThumbnailColorSwatchRow(
                         label = "ওয়াটারমার্ক কালার",
                         colors = ThumbnailColorPalettes.textColors.take(8),
                         selectedColor = config.watermarkColor,
                         onSelect = onSetWatermarkColor
                     )
-                    LabeledSliderRow(
+                    ThumbnailLabeledSliderRow(
                         label = "স্বচ্ছতা (Opacity)",
                         valueText = "${(config.watermarkAlpha * 100).roundToInt()}%",
                         value = config.watermarkAlpha,
@@ -1118,13 +1344,14 @@ private fun PresetMiniThumbCard(
                                 .padding(horizontal = 4.dp),
                             horizontalAlignment = Alignment.Start
                         ) {
+                            val isDarkKicker = AndroidColor.red(preset.box1TextColor) < 40 &&
+                                AndroidColor.green(preset.box1TextColor) < 40 &&
+                                AndroidColor.blue(preset.box1TextColor) < 40
                             Text(
                                 text = preset.sampleLine1.replace('\n', ' ').take(9),
                                 fontSize = 7.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (preset.box1TextColor == AndroidColor.parseColor("#0D0D0F")) {
-                                    Color(0xFFCBD5E1)
-                                } else Color(preset.box1TextColor),
+                                color = if (isDarkKicker) Color(0xFFCBD5E1) else Color(preset.box1TextColor),
                                 maxLines = 1
                             )
                             Text(
@@ -1188,7 +1415,7 @@ private fun PresetMiniThumbCard(
 }
 
 @Composable
-private fun ColorSwatchRow(
+internal fun ThumbnailColorSwatchRow(
     label: String,
     colors: List<Pair<String, Int>>,
     selectedColor: Int,
@@ -1247,7 +1474,7 @@ private fun ColorSwatchRow(
 }
 
 @Composable
-private fun LabeledSliderRow(
+internal fun ThumbnailLabeledSliderRow(
     label: String,
     valueText: String,
     value: Float,

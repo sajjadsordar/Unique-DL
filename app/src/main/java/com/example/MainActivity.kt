@@ -422,6 +422,7 @@ private fun UniqueDlApp(
                                         },
                                         onOpenThumbnailStudio = {
                                             thumbnailStudioViewModel.refreshSavedCustomFonts()
+                                            thumbnailStudioViewModel.refreshSavedProjects()
                                             navController.navigate(ROUTE_THUMBNAIL_STUDIO) {
                                                 launchSingleTop = true
                                             }
@@ -767,12 +768,19 @@ private fun UniqueDlApp(
                                         onPrimaryTextChange = thumbnailStudioViewModel::updatePrimaryText,
                                         onSecondaryTextChange = thumbnailStudioViewModel::updateSecondaryText,
                                         onApplySampleTexts = thumbnailStudioViewModel::applySampleTexts,
+                                        onAddExtraLayer = thumbnailStudioViewModel::addExtraTextLayer,
+                                        onSelectExtraLayer = thumbnailStudioViewModel::selectExtraTextLayer,
+                                        onUpdateExtraLayer = thumbnailStudioViewModel::updateExtraTextLayer,
+                                        onMoveExtraLayer = thumbnailStudioViewModel::moveExtraTextLayer,
+                                        onDuplicateExtraLayer = thumbnailStudioViewModel::duplicateExtraTextLayer,
+                                        onDeleteExtraLayer = thumbnailStudioViewModel::deleteExtraTextLayer,
                                         onSwapColors = thumbnailStudioViewModel::swapPrimarySecondaryColors,
                                         onSelectFont = thumbnailStudioViewModel::selectFont,
                                         onSelectKickerFont = thumbnailStudioViewModel::selectKickerFont,
                                         onImportCustomFontUri = thumbnailStudioViewModel::importCustomFontUri,
                                         onSelectCustomFont = thumbnailStudioViewModel::selectCustomFont,
                                         onDeleteCustomFont = thumbnailStudioViewModel::deleteCustomFont,
+                                        onDownloadOnlineFont = thumbnailStudioViewModel::downloadOnlineFont,
                                         onSetBox1Bg = thumbnailStudioViewModel::setBox1BgColor,
                                         onSetBox1Text = thumbnailStudioViewModel::setBox1TextColor,
                                         onSetBox2Bg = thumbnailStudioViewModel::setBox2BgColor,
@@ -786,6 +794,10 @@ private fun UniqueDlApp(
                                         onSetShadowIntensity = thumbnailStudioViewModel::setShadowIntensity,
                                         onSetTextScale = thumbnailStudioViewModel::setTextScale,
                                         onSetHeroWordScale = thumbnailStudioViewModel::setHeroWordScale,
+                                        onToggleBoxAutoFit = thumbnailStudioViewModel::toggleBoxAutoFit,
+                                        onSetManualBoxWidth = thumbnailStudioViewModel::setManualBoxWidthRatio,
+                                        onSetBoxHeightScale = thumbnailStudioViewModel::setBoxHeightScale,
+                                        onSetBoxPaddingScale = thumbnailStudioViewModel::setBoxPaddingScale,
                                         onSetBoxCornerRadius = thumbnailStudioViewModel::setBoxCornerRadius,
                                         onSetTextPosition = thumbnailStudioViewModel::setTextPosition,
                                         onToggleCornerBadge = thumbnailStudioViewModel::toggleCornerBadge,
@@ -800,6 +812,13 @@ private fun UniqueDlApp(
                                         onSetWatermarkText = thumbnailStudioViewModel::setWatermarkText,
                                         onSetWatermarkColor = thumbnailStudioViewModel::setWatermarkColor,
                                         onSetWatermarkAlpha = thumbnailStudioViewModel::setWatermarkAlpha,
+                                        onProjectTitleChange = thumbnailStudioViewModel::updateActiveProjectTitle,
+                                        onSaveProject = { asCopy -> thumbnailStudioViewModel.saveCurrentProject(saveAsNewCopy = asCopy) },
+                                        onLoadProject = thumbnailStudioViewModel::loadSavedProject,
+                                        onDeleteProject = thumbnailStudioViewModel::deleteSavedProject,
+                                        onExportProjectFileToDownloads = { thumbnailStudioViewModel.exportCurrentProjectFileToPhone() },
+                                        onExportSavedProjectToDownloads = thumbnailStudioViewModel::exportSavedProjectToPhone,
+                                        onImportProjectFileUri = thumbnailStudioViewModel::importProjectFileUri,
                                         onSaveHd = thumbnailStudioViewModel::saveThumbnailToGallery,
                                         onDismissMessages = thumbnailStudioViewModel::dismissMessages
                                     )
