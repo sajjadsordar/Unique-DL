@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.ExpandLess
@@ -62,6 +63,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -80,12 +82,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import android.widget.Toast
 import coil.compose.SubcomposeAsyncImage
 import com.example.data.model.FbAccountType
 import com.example.data.model.FbBatchResultItem
 import com.example.data.model.FbInputValidator
 import com.example.data.model.FbProfileData
 import com.example.data.model.FbProfileResponse
+import com.example.data.network.FbImageLoaderHelper
 import com.example.ui.components.SaasCard
 import com.example.ui.theme.AccentFacebook
 import com.example.ui.theme.BrandAmber
@@ -93,6 +97,7 @@ import com.example.ui.theme.BrandEmerald
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.ErrorRed
 import com.example.util.MediaSaver
+import kotlinx.coroutines.launch
 
 /**
  * Renders either:
@@ -109,6 +114,7 @@ fun FbProfileResultCard(
 ) {
     val data = response.data ?: return
     val context = LocalContext.current
+    val fbImageLoader = remember(context) { FbImageLoaderHelper.getImageLoader(context) }
     var showPrivateFields by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -185,7 +191,8 @@ fun FbProfileResultCard(
                     ) {
                         if (!data.coverPhoto.isNullOrBlank()) {
                             SubcomposeAsyncImage(
-                                model = data.coverPhoto,
+                                model = FbImageLoaderHelper.buildRequest(context, data.coverPhoto),
+                                imageLoader = fbImageLoader,
                                 contentDescription = "Facebook Cover Photo",
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize(),
@@ -195,6 +202,15 @@ fun FbProfileResultCard(
                                             color = Color.White,
                                             strokeWidth = 2.dp,
                                             modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                },
+                                error = {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = "Cover unavailable",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White.copy(alpha = 0.72f)
                                         )
                                     }
                                 }
@@ -240,10 +256,30 @@ fun FbProfileResultCard(
                     ) {
                         if (!data.profilePic.isNullOrBlank()) {
                             SubcomposeAsyncImage(
-                                model = data.profilePic,
+                                model = FbImageLoaderHelper.buildRequest(context, data.profilePic),
+                                imageLoader = fbImageLoader,
                                 contentDescription = "Facebook Profile Picture",
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier.fillMaxSize(),
+                                loading = {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        CircularProgressIndicator(
+                                            color = AccentFacebook,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                },
+                                error = {
+                                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Person,
+                                            contentDescription = "Profile picture unavailable",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(38.dp)
+                                        )
+                                    }
+                                }
                             )
                         } else {
                             Icon(
@@ -349,15 +385,18 @@ fun FbProfileResultCard(
                             data.likes?.takeIf { it.isNotBlank() }?.let {
                                 FbStatCell(value = it, label = "Likes")
                             }
+                            data.talkingAbout?.takeIf { it.isNotBlank() }?.let {
+                                FbStatCell(value = it, label = "Talking")
+                            }
                         }
                     }
 
                     // Source Indicator
                     Text(
-                        text = if (response.meta.source == "public_og_preview") {
-                            "Source: Public OpenGraph preview • Configure HTTPS backend for full About & photos"
-                        } else {
-                            "Source: HTTPS backend (${if (response.meta.usedCookie) "with session cookie" else "guest mode"})"
+                        text = when (response.meta.source) {
+                            "direct_multi_source" -> "Source: Direct multi-source (on-device, ${if (response.meta.usedCookie) "with saved cookie" else "public guest"})"
+                            "public_og_preview" -> "Source: Public OpenGraph preview"
+                            else -> "Source: HTTPS backend (${if (response.meta.usedCookie) "with session cookie" else "guest mode"})"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -639,6 +678,8 @@ private fun FbPhotoRowGrid(
     aspectRatio: Float,
     onOpenPhoto: (url: String, label: String) -> Unit
 ) {
+    val context = LocalContext.current
+    val fbImageLoader = remember(context) { FbImageLoaderHelper.getImageLoader(context) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         items.chunked(columns).forEach { rowItems ->
             Row(
@@ -655,7 +696,8 @@ private fun FbPhotoRowGrid(
                             .clickable { onOpenPhoto(url, label) }
                     ) {
                         SubcomposeAsyncImage(
-                            model = url,
+                            model = FbImageLoaderHelper.buildRequest(context, url),
+                            imageLoader = fbImageLoader,
                             contentDescription = label,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),
@@ -733,11 +775,22 @@ fun FbBatchItemCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (ok && !data?.profilePic.isNullOrBlank()) {
+                    val context = LocalContext.current
+                    val fbImageLoader = remember(context) { FbImageLoaderHelper.getImageLoader(context) }
                     SubcomposeAsyncImage(
-                        model = data?.profilePic,
-                        contentDescription = data?.name ?: "Profile picture",
+                        model = FbImageLoaderHelper.buildRequest(context, data?.profilePic!!),
+                        imageLoader = fbImageLoader,
+                        contentDescription = data.name ?: "Profile picture",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        error = {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                tint = AccentFacebook,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     )
                 } else {
                     Icon(
@@ -784,8 +837,14 @@ fun FbBatchItemCard(
 fun FbFullscreenPhotoDialog(
     url: String,
     label: String,
+    optionalCookie: String? = null,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val fbImageLoader = remember(context) { FbImageLoaderHelper.getImageLoader(context) }
+    var isDownloading by remember { mutableStateOf(false) }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -793,19 +852,40 @@ fun FbFullscreenPhotoDialog(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.95f))
+                .background(Color.Black.copy(alpha = 0.96f))
                 .clickable(onClick = onDismiss)
         ) {
             SubcomposeAsyncImage(
-                model = url,
+                model = FbImageLoaderHelper.buildRequest(context, url),
+                imageLoader = fbImageLoader,
                 contentDescription = label,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(16.dp),
+                    .padding(horizontal = 12.dp, vertical = 72.dp),
                 loading = {
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator(color = Color.White)
+                    }
+                },
+                error = {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ErrorOutline,
+                            contentDescription = "Failed to load",
+                            tint = Color.White.copy(alpha = 0.75f),
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Could not load full photo preview",
+                            color = Color.White.copy(alpha = 0.85f),
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
                 }
             )
@@ -819,7 +899,7 @@ fun FbFullscreenPhotoDialog(
             ) {
                 Surface(
                     shape = RoundedCornerShape(99.dp),
-                    color = Color.Black.copy(alpha = 0.65f)
+                    color = Color.Black.copy(alpha = 0.72f)
                 ) {
                     Text(
                         text = label,
@@ -837,6 +917,84 @@ fun FbFullscreenPhotoDialog(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Close photo viewer",
                         tint = Color.White
+                    )
+                }
+            }
+
+            // Bottom Action Bar: Download HD + Copy Link
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        if (isDownloading) return@Button
+                        isDownloading = true
+                        scope.launch {
+                            val bmp = FbImageLoaderHelper.downloadBitmap(url, optionalCookie)
+                            val uri = if (bmp != null) {
+                                val safePrefix = label.lowercase(java.util.Locale.US)
+                                    .replace(Regex("[^a-z0-9]+"), "_")
+                                    .trim('_')
+                                    .ifBlank { "fb_photo" }
+                                MediaSaver.saveBitmapToGallery(
+                                    context = context,
+                                    bitmap = bmp,
+                                    filenamePrefix = "FB_$safePrefix"
+                                )
+                            } else null
+                            isDownloading = false
+                            val msg = if (uri != null) {
+                                "Saved HD photo to Gallery (Pictures/UniqueDL)"
+                            } else {
+                                "Could not download photo — link may be expired"
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = !isDownloading,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("fb_photo_download_btn")
+                ) {
+                    if (isDownloading) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Saving…", fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = "Download HD photo",
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Download HD", fontWeight = FontWeight.Bold)
+                    }
+                }
+                OutlinedButton(
+                    onClick = { MediaSaver.copyToClipboard(context, "Photo URL", url) },
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.5f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("fb_photo_copy_url_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Copy image link",
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }

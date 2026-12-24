@@ -120,6 +120,7 @@ data class FbProfileData(
     val followers: String? = null,
     val likes: String? = null,
     val following: String? = null,
+    val talkingAbout: String? = null,
     val birthday: String? = null,
     val religion: String? = null,
     val politicalViews: String? = null,
@@ -171,7 +172,10 @@ data class FbProfileData(
     }
 
     fun hasAnyStats(): Boolean =
-        !followers.isNullOrBlank() || !following.isNullOrBlank() || !likes.isNullOrBlank()
+        !followers.isNullOrBlank() ||
+            !following.isNullOrBlank() ||
+            !likes.isNullOrBlank() ||
+            !talkingAbout.isNullOrBlank()
 
     fun hasAnyPhotos(): Boolean =
         !profilePic.isNullOrBlank() ||

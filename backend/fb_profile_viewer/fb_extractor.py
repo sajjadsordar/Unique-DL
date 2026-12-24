@@ -296,6 +296,7 @@ class FacebookPublicExtractor:
             "followers": None,
             "likes": None,
             "following": None,
+            "talking_about": None,
             "profile_pic": None,
             "cover_photo": None,
             "json_photos": [],
@@ -316,17 +317,32 @@ class FacebookPublicExtractor:
 
         og_desc = meta_val("og:description")
         if og_desc:
-            if not og_desc.lower().startswith(("see posts, photos and more on facebook", "log into facebook")):
-                result["bio"] = og_desc
             m_likes = re.search(r"([0-9,.]+[KMBkmb]?)\s+likes", og_desc, flags=re.I)
             m_followers = re.search(r"([0-9,.]+[KMBkmb]?)\s+followers", og_desc, flags=re.I)
             m_following = re.search(r"([0-9,.]+[KMBkmb]?)\s+following", og_desc, flags=re.I)
+            m_talking = re.search(r"([0-9,.]+[KMBkmb]?)\s+talking\s+about\s+this", og_desc, flags=re.I)
             if m_likes:
                 result["likes"] = m_likes.group(1)
             if m_followers:
                 result["followers"] = m_followers.group(1)
             if m_following:
                 result["following"] = m_following.group(1)
+            if m_talking:
+                result["talking_about"] = m_talking.group(1)
+
+            cleaned_bio = og_desc
+            if result["name"] and cleaned_bio.lower().startswith(result["name"].lower()):
+                cleaned_bio = cleaned_bio[len(result["name"]):].lstrip(". ·•-:")
+            cleaned_bio = re.sub(
+                r"^(?:[0-9,.]+[KMBkmb]?\s+(?:likes|followers|following|talking\s+about\s+this|were\s+here)\s*[·•.,|]?\s*)+",
+                "",
+                cleaned_bio,
+                flags=re.I,
+            ).strip(" .·•-:")
+            if cleaned_bio and not cleaned_bio.lower().startswith(
+                ("see posts, photos and more on facebook", "log into facebook", "join facebook to connect")
+            ):
+                result["bio"] = cleaned_bio
 
         og_image = meta_val("og:image")
         if og_image and _is_safe_image_url(og_image):
@@ -584,6 +600,7 @@ class FacebookPublicExtractor:
             "followers": www_data.get("followers"),
             "likes": www_data.get("likes"),
             "following": www_data.get("following"),
+            "talking_about": www_data.get("talking_about"),
             "birthday": about_data["birthday"],
             "religion": about_data["religion"],
             "political_views": about_data["political_views"],

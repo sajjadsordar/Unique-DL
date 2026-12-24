@@ -834,6 +834,7 @@ fun FbProfileViewerScreen(
         FbFullscreenPhotoDialog(
             url = photoUrl,
             label = uiState.fullscreenPhotoLabel,
+            optionalCookie = uiState.sessionCookieInput.takeIf { it.isNotBlank() },
             onDismiss = onClosePhoto
         )
     }

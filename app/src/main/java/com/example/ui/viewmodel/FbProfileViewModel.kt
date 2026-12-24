@@ -264,16 +264,17 @@ class FbProfileViewModel(application: Application) : AndroidViewModel(applicatio
                     forceRefresh = forceRefresh
                 )
             } else {
-                apiClient.fetchPublicOpenGraphFallback(normalized)
+                apiClient.fetchPublicOpenGraphFallback(
+                    rawUrl = normalized,
+                    optionalCookie = state.sessionCookieInput.takeIf { it.isNotBlank() }
+                )
             }
 
             if (response.success && response.data != null) {
                 _uiState.update {
                     it.copy(
                         singleState = FbLookupState.Success(response),
-                        statusNotice = if (state.backendBaseUrl.isBlank()) {
-                            "Showing public preview metadata. Configure your HTTPS Python backend for full public About & photo fields."
-                        } else null
+                        statusNotice = null
                     )
                 }
             } else {
@@ -290,7 +291,8 @@ class FbProfileViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     fun fetchDirectPublicPreview() {
-        val rawUrl = _uiState.value.singleUrlInput.trim()
+        val state = _uiState.value
+        val rawUrl = state.singleUrlInput.trim()
         val normalized = FbInputValidator.normalizeProfileUrl(rawUrl)
         if (normalized == null) {
             _uiState.update {
@@ -311,7 +313,10 @@ class FbProfileViewModel(application: Application) : AndroidViewModel(applicatio
                     statusNotice = null
                 )
             }
-            val response = apiClient.fetchPublicOpenGraphFallback(normalized)
+            val response = apiClient.fetchPublicOpenGraphFallback(
+                rawUrl = normalized,
+                optionalCookie = state.sessionCookieInput.takeIf { it.isNotBlank() }
+            )
             if (response.success && response.data != null) {
                 _uiState.update { it.copy(singleState = FbLookupState.Success(response)) }
             } else {

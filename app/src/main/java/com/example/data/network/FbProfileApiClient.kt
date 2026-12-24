@@ -152,10 +152,22 @@ class FbProfileApiClient {
             }
         }
 
-        if (result.success && result.data != null) {
-            memoryCache[cacheKey] = CacheEntry(result, System.currentTimeMillis())
+        val finalResult = if (result.success && result.data != null) {
+            val d = result.data
+            if (d.profilePic.isNullOrBlank() || d.coverPhoto.isNullOrBlank() || d.talkingAbout.isNullOrBlank() || d.totalUploadedFound == 0) {
+                val enriched = runCatching {
+                    FbDirectProfileExtractor.extract(normalizedUrl, cleanCookie)
+                }.getOrNull()
+                if (enriched != null && enriched.success) {
+                    FbDirectProfileExtractor.mergePreferRicher(result, enriched)
+                } else result
+            } else result
+        } else result
+
+        if (finalResult.success && finalResult.data != null) {
+            memoryCache[cacheKey] = CacheEntry(finalResult, System.currentTimeMillis())
         }
-        result
+        finalResult
     }
 
     suspend fun fetchBatch(
@@ -219,131 +231,26 @@ class FbProfileApiClient {
     }
 
     /**
-     * Direct Guest Public OpenGraph Fallback (NO cookies, NO scraping bypass).
-     * Reads strictly publicly served `<meta property="og:*">` tags when a user hasn't
-     * deployed their Python FastAPI backend yet. Marks all non-returned About fields as restricted.
+     * Direct On-Device Multi-Source Public Extractor (OpenGraph + www JSON + mbasic About/Photos + mobile).
+     * Runs directly inside the Android app with zero Python backend required.
+     * Strictly respects privacy settings — uses optional user-supplied cookie only when explicitly set.
      */
-    suspend fun fetchPublicOpenGraphFallback(rawUrl: String): FbProfileResponse = withContext(Dispatchers.IO) {
+    suspend fun fetchPublicOpenGraphFallback(
+        rawUrl: String,
+        optionalCookie: String? = null
+    ): FbProfileResponse = withContext(Dispatchers.IO) {
         val normalizedUrl = FbInputValidator.normalizeProfileUrl(rawUrl)
             ?: return@withContext errorResponse(FbErrorReason.INVALID_URL)
+        val cleanCookie = optionalCookie?.trim()?.takeIf { it.isNotEmpty() }
 
-        val cacheKey = buildCacheKey("og:$normalizedUrl", null)
+        val cacheKey = buildCacheKey("direct:$normalizedUrl", cleanCookie)
         memoryCache[cacheKey]?.let { hit ->
             if ((System.currentTimeMillis() - hit.cachedAtMs) < cacheTtlMs) {
                 return@withContext hit.response.copy(meta = hit.response.meta.copy(cached = true))
             }
         }
 
-        val response = executeWithRetry(maxRetries = 1) {
-            val request = Request.Builder()
-                .url(normalizedUrl)
-                .get()
-                .header(
-                    "User-Agent",
-                    "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)"
-                )
-                .header("Accept", "text/html,application/xhtml+xml")
-                .header("Accept-Language", "en-US,en;q=0.9")
-                .build()
-
-            client.newCall(request).execute().use { resp ->
-                if (resp.code == 404) {
-                    return@use errorResponse(FbErrorReason.NOT_FOUND)
-                }
-                if (resp.code == 429) {
-                    return@use errorResponse(FbErrorReason.RATE_LIMITED)
-                }
-                if (!resp.isSuccessful) {
-                    return@use errorResponse(FbErrorReason.FETCH_FAILED, "Facebook returned HTTP ${resp.code}")
-                }
-                val html = resp.body?.string().orEmpty()
-                val lower = html.lowercase(Locale.US)
-                if (html.isBlank()) {
-                    return@use errorResponse(FbErrorReason.FETCH_FAILED)
-                }
-                if (lower.contains("/login/") && !lower.contains("og:title")) {
-                    return@use errorResponse(FbErrorReason.LOGIN_REQUIRED)
-                }
-
-                val ogTitle = extractMetaContent(html, "og:title")?.let(::decodeHtmlEntities)?.trim()
-                val ogDesc = extractMetaContent(html, "og:description")?.let(::decodeHtmlEntities)?.trim()
-                val ogImage = extractMetaContent(html, "og:image")?.let(::decodeHtmlEntities)?.trim()
-                    ?.takeIf { FbInputValidator.isSafeDisplayUrl(it) }
-                val ogUrl = extractMetaContent(html, "og:url")?.let(::decodeHtmlEntities)?.trim()
-                    ?.takeIf { FbInputValidator.isSafeDisplayUrl(it) }
-                    ?: normalizedUrl
-
-                val cleanedTitle = ogTitle
-                    ?.replace(Regex("\\s*\\|\\s*Facebook\\s*$", RegexOption.IGNORE_CASE), "")
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() && !it.equals("Facebook", ignoreCase = true) && !it.equals("Log in or sign up to view", ignoreCase = true) }
-
-                if (cleanedTitle == null && ogImage == null) {
-                    return@use errorResponse(FbErrorReason.LOGIN_REQUIRED)
-                }
-
-                val numericId = Regex("[?&]id=(\\d+)").find(ogUrl)?.groupValues?.getOrNull(1)
-                    ?: Regex("facebook\\.com/(\\d{5,20})").find(ogUrl)?.groupValues?.getOrNull(1)
-                val username = if (numericId == null) {
-                    Regex("facebook\\.com/([a-zA-Z0-9._-]+)/?(?:[?#]|$)").find(ogUrl)?.groupValues?.getOrNull(1)
-                        ?.takeIf { it !in setOf("profile.php", "people", "share", "pages", "login") }
-                } else null
-
-                val likesMatch = ogDesc?.let {
-                    Regex("([0-9,.]+[KMBkmb]?)\\s+likes", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)
-                }
-                val followersMatch = ogDesc?.let {
-                    Regex("([0-9,.]+[KMBkmb]?)\\s+followers", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)
-                }
-                val talkingMatch = ogDesc?.let {
-                    Regex("([0-9,.]+[KMBkmb]?)\\s+following", RegexOption.IGNORE_CASE).find(it)?.groupValues?.getOrNull(1)
-                }
-
-                val bioClean = ogDesc?.takeIf {
-                    !it.startsWith("See posts, photos and more on Facebook", ignoreCase = true) &&
-                        !it.startsWith("Log into Facebook", ignoreCase = true)
-                }
-
-                val restricted = listOf(
-                    "birthday", "work", "education", "current_city", "hometown",
-                    "address", "religion", "political_views", "languages", "quotes",
-                    "other_names", "relationship_status", "website", "email", "phone",
-                    "gender", "favorites", "cover_photo", "uploaded_photos"
-                )
-
-                val data = FbProfileData(
-                    name = cleanedTitle,
-                    username = username,
-                    userId = numericId,
-                    profileUrl = ogUrl,
-                    bio = bioClean,
-                    followers = followersMatch,
-                    likes = likesMatch,
-                    following = talkingMatch,
-                    profilePic = ogImage
-                )
-
-                val accountType = if (data.name != null && (data.followers != null || data.profilePic != null)) {
-                    FbAccountType.PUBLIC
-                } else {
-                    FbAccountType.RESTRICTED
-                }
-
-                FbProfileResponse(
-                    success = true,
-                    accountType = accountType,
-                    data = data,
-                    restrictedFields = restricted,
-                    meta = FbProfileMeta(
-                        fetchedAt = isoNow(),
-                        usedCookie = false,
-                        cached = false,
-                        source = "public_og_preview"
-                    )
-                )
-            }
-        }
-
+        val response = FbDirectProfileExtractor.extract(normalizedUrl, cleanCookie)
         if (response.success && response.data != null) {
             memoryCache[cacheKey] = CacheEntry(response, System.currentTimeMillis())
         }
@@ -483,6 +390,7 @@ class FbProfileApiClient {
             followers = dataObj.optNullableString("followers"),
             likes = dataObj.optNullableString("likes"),
             following = dataObj.optNullableString("following"),
+            talkingAbout = dataObj.optNullableString("talking_about"),
             birthday = dataObj.optNullableString("birthday"),
             religion = dataObj.optNullableString("religion"),
             politicalViews = dataObj.optNullableString("political_views"),
