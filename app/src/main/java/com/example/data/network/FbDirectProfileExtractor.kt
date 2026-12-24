@@ -98,6 +98,10 @@ object FbDirectProfileExtractor {
         var website: String? = null
         var email: String? = null
         var phone: String? = null
+        var joinedDate: String? = null
+        var verified = false
+        val extraPublicInfo = linkedSetOf<String>()
+        val profilePicFbids = linkedSetOf<String>()
         var ogAvatar: String? = null
         var hdProfilePic: String? = null
         var hdCoverPhoto: String? = null
@@ -173,6 +177,69 @@ object FbDirectProfileExtractor {
                     ?.takeIf { !it.contains("facebook.com") && !it.contains("fbcdn.net") }
                     ?.let { website = it }
             }
+            if (!verified) {
+                if (Regex(""""(?:is_verified|is_verified_badge_enabled|show_verified_badge)"\s*:\s*true""").containsMatchIn(html)) {
+                    verified = true
+                }
+            }
+            if (joinedDate.isNullOrBlank()) {
+                Regex("""\bJoined\s+([A-Z][a-z]+\s+\d{4})\b""").find(html)
+                    ?.groupValues?.getOrNull(1)
+                    ?.let { joinedDate = it }
+            }
+            extractProfilePhotoFbids(html).forEach { profilePicFbids.add(it) }
+
+            // Parse Relay timeline_context_items / profile_tile_items / intro_card_items
+            parseRelayContextItems(html).forEach { item ->
+                val cleaned = normalizeSpaces(item).trim()
+                if (cleaned.length !in 3..120) return@forEach
+                val lower = cleaned.lowercase(Locale.US)
+                when {
+                    lower.startsWith("lives in ") -> {
+                        if (currentCity.isNullOrBlank()) currentCity = cleaned.substring(9).trim()
+                    }
+                    lower.startsWith("from ") -> {
+                        if (hometown.isNullOrBlank()) hometown = cleaned.substring(5).trim()
+                    }
+                    lower.startsWith("joined ") -> {
+                        if (joinedDate.isNullOrBlank()) joinedDate = cleaned.substring(7).trim()
+                    }
+                    lower.startsWith("followed by ") -> {
+                        if (followers.isNullOrBlank()) {
+                            Regex("""Followed by\s+([0-9,.]+[KMBkmb]?)""", RegexOption.IGNORE_CASE)
+                                .find(cleaned)?.groupValues?.getOrNull(1)?.let { followers = it }
+                        }
+                    }
+                    lower.startsWith("works at ") || lower.startsWith("worked at ") -> {
+                        val emp = cleaned.substringAfter(" at ").trim()
+                        if (emp.length in 2..80 && work.none { it.employer.equals(emp, true) }) {
+                            work.add(FbWorkItem(employer = emp))
+                        }
+                    }
+                    lower.startsWith("studies at ") || lower.startsWith("went to ") -> {
+                        val school = cleaned.replace(Regex("^(?:studies at|went to)\\s+", RegexOption.IGNORE_CASE), "").trim()
+                        if (school.length in 2..80 && education.none { it.school.equals(school, true) }) {
+                            education.add(FbEducationItem(school = school))
+                        }
+                    }
+                    lower.startsWith("studied ") && lower.contains(" at ") -> {
+                        val school = cleaned.substringAfter(" at ").trim()
+                        if (school.length in 2..80 && education.none { it.school.equals(school, true) }) {
+                            education.add(FbEducationItem(school = school))
+                        }
+                    }
+                    lower in setOf(
+                        "single", "in a relationship", "engaged", "married",
+                        "it's complicated", "in an open relationship", "widowed",
+                        "separated", "divorced"
+                    ) -> {
+                        if (relationshipStatus.isNullOrBlank()) relationshipStatus = cleaned
+                    }
+                    !isNoisyContextText(lower) -> {
+                        if (extraPublicInfo.size < 12) extraPublicInfo.add(cleaned)
+                    }
+                }
+            }
         }
 
         var sawLoginWall = false
@@ -193,9 +260,12 @@ object FbDirectProfileExtractor {
                 if (ogResp.finalUrl.contains("/login", ignoreCase = true) && !html.contains("og:title", ignoreCase = true)) {
                     sawLoginWall = true
                 }
-                val ogTitle = extractMetaContent(html, "og:title")?.let(::decodeEntities)?.let(::normalizeSpaces)
-                val ogDesc = extractMetaContent(html, "og:description")?.let(::decodeEntities)
-                val ogImg = extractMetaContent(html, "og:image")?.let(::cleanFbUrl)?.takeIf(::isValidPhotoUrl)
+                val ogTitle = (extractMetaContent(html, "og:title") ?: extractMetaContent(html, "twitter:title"))
+                    ?.let(::decodeEntities)?.let(::normalizeSpaces)
+                val ogDesc = (extractMetaContent(html, "og:description") ?: extractMetaContent(html, "twitter:description"))
+                    ?.let(::decodeEntities)
+                val ogImg = (extractMetaContent(html, "og:image") ?: extractMetaContent(html, "twitter:image"))
+                    ?.let(::cleanFbUrl)?.takeIf { isValidPhotoUrl(it) && !isSilhouetteUrl(it) }
                 val ogUrl = extractMetaContent(html, "og:url")?.let(::cleanFbUrl)
                     ?.takeIf { FbInputValidator.isSafeDisplayUrl(it) }
 
@@ -253,13 +323,27 @@ object FbDirectProfileExtractor {
         fun wwwTabUrl(sk: String, slug: String): String =
             if (wwwBase.contains("profile.php")) "$wwwBase&sk=$sk" else "${wwwBase.trimEnd('/')}/$slug"
 
-        // ── Source 3: Desktop WWW `/photos_by`, `/photos`, and `/about` tabs ──
-        val tabUrls = buildList {
-            add(wwwTabUrl("photos_by", "photos_by"))
-            add(wwwTabUrl("photos", "photos"))
-            add(wwwTabUrl("about", "about"))
-        }
-        for (tabUrl in tabUrls) {
+        // ── Source 3: Desktop WWW photos & About sub-tabs ──────────────────────
+        val photoTabUrls = listOf(
+            wwwTabUrl("photos_by", "photos_by"),
+            wwwTabUrl("photos", "photos"),
+            wwwTabUrl("photos_all", "photos_all"),
+            wwwTabUrl("photos_of", "photos_of")
+        )
+        val aboutTabUrls = listOf(
+            wwwTabUrl("about", "about"),
+            wwwTabUrl("about_overview", "about_overview"),
+            wwwTabUrl("about_work_and_education", "about_work_and_education"),
+            wwwTabUrl("about_places", "about_places"),
+            wwwTabUrl("about_contact_and_basic_info", "about_contact_and_basic_info"),
+            wwwTabUrl("about_details", "about_details")
+        )
+
+        var photoLoginWallHit = false
+        for (tabUrl in photoTabUrls) {
+            if (photoLoginWallHit && cleanCookie == null) break
+            if (tabUrl.contains("photos_all") && bestPhotosByAsset.size >= 12) continue
+            if (tabUrl.contains("photos_of") && bestPhotosByAsset.size >= 12) continue
             val tabResp = safeGet(tabUrl, DESKTOP_UA, cookie = cleanCookie, isDocument = true)
             if (tabResp.code in 200..299 && tabResp.body.isNotBlank() && !isLoginPage(tabResp.body)) {
                 val html = tabResp.body
@@ -270,10 +354,29 @@ object FbDirectProfileExtractor {
                 if (hdCoverPhoto.isNullOrBlank() || !hdCoverPhoto!!.contains("fbcdn.net")) {
                     extractHdCoverPhoto(html)?.let { hdCoverPhoto = preferBetterImage(hdCoverPhoto, it) }
                 }
-                if (tabUrl.contains("about")) {
-                    absorbRelayAbout(html)
-                }
+                extractProfilePhotoFbids(html).forEach { profilePicFbids.add(it) }
                 extractContentPhotos(html).forEach { addPhotoCandidate(it.url, it.score) }
+            } else if (isLoginPage(tabResp.body)) {
+                photoLoginWallHit = true
+            }
+        }
+
+        var aboutLoginWallHit = false
+        for (tabUrl in aboutTabUrls) {
+            if (aboutLoginWallHit && cleanCookie == null) break
+            val tabResp = safeGet(tabUrl, DESKTOP_UA, cookie = cleanCookie, isDocument = true)
+            if (tabResp.code in 200..299 && tabResp.body.isNotBlank() && !isLoginPage(tabResp.body)) {
+                val html = tabResp.body
+                if (userId == null) extractUserId(html, tabResp.finalUrl)?.let { userId = it }
+                absorbRelayAbout(html)
+                if (hdProfilePic.isNullOrBlank() || !hdProfilePic!!.contains("fbcdn.net")) {
+                    extractHdProfilePic(html)?.let { hdProfilePic = preferBetterImage(hdProfilePic, it) }
+                }
+                if (hdCoverPhoto.isNullOrBlank() || !hdCoverPhoto!!.contains("fbcdn.net")) {
+                    extractHdCoverPhoto(html)?.let { hdCoverPhoto = preferBetterImage(hdCoverPhoto, it) }
+                }
+            } else if (isLoginPage(tabResp.body)) {
+                aboutLoginWallHit = true
             }
         }
 
@@ -377,8 +480,25 @@ object FbDirectProfileExtractor {
             }
         }
 
-        val finalProfilePic = hdProfilePic?.takeIf(::isValidPhotoUrl) ?: ogAvatar?.takeIf(::isValidPhotoUrl)
-        val finalCoverPhoto = hdCoverPhoto?.takeIf(::isValidPhotoUrl)
+        // ── Source 7: HD Profile Picture upgrade (Graph public & fbid page) ──
+        if (!userId.isNullOrBlank()) {
+            fetchGraphPublicPicture(userId!!)?.let { graphPic ->
+                hdProfilePic = preferBetterImage(hdProfilePic, graphPic)
+            }
+        }
+        for (fbid in profilePicFbids.take(2)) {
+            val pr = safeGet("https://www.facebook.com/photo/?fbid=$fbid", DESKTOP_UA, cookie = cleanCookie, isDocument = true)
+            if (pr.code in 200..299 && pr.body.isNotBlank() && !isLoginPage(pr.body)) {
+                extractContentPhotos(pr.body)
+                    .filterNot { isSilhouetteUrl(it.url) }
+                    .maxByOrNull { it.score }
+                    ?.let { hdProfilePic = preferBetterImage(hdProfilePic, it.url) }
+            }
+        }
+
+        val finalProfilePic = hdProfilePic?.takeIf { isValidPhotoUrl(it) && !isSilhouetteUrl(it) }
+            ?: ogAvatar?.takeIf { isValidPhotoUrl(it) && !isSilhouetteUrl(it) }
+        val finalCoverPhoto = hdCoverPhoto?.takeIf { isValidPhotoUrl(it) && !isSilhouetteUrl(it) }
 
         val avatarKey = finalProfilePic?.let(::extractPhotoAssetKey)
         val coverKey = finalCoverPhoto?.let(::extractPhotoAssetKey)
@@ -442,6 +562,9 @@ object FbDirectProfileExtractor {
             website = website,
             email = email,
             phone = phone,
+            joinedDate = joinedDate,
+            verified = verified,
+            extraPublicInfo = extraPublicInfo.toList(),
             profilePic = finalProfilePic,
             coverPhoto = finalCoverPhoto,
             totalUploadedFound = totalFound,
@@ -537,6 +660,9 @@ object FbDirectProfileExtractor {
             website = p.website ?: s.website,
             email = p.email ?: s.email,
             phone = p.phone ?: s.phone,
+            joinedDate = p.joinedDate ?: s.joinedDate,
+            verified = p.verified || s.verified,
+            extraPublicInfo = (p.extraPublicInfo + s.extraPublicInfo).distinct().take(12),
             profilePic = preferBetterImage(p.profilePic, s.profilePic),
             coverPhoto = preferBetterImage(p.coverPhoto, s.coverPhoto),
             totalUploadedFound = mergedPhotosCount,
@@ -836,6 +962,73 @@ object FbDirectProfileExtractor {
         return null
     }
 
+    private fun extractProfilePhotoFbids(html: String): List<String> {
+        val ids = linkedSetOf<String>()
+        Regex(""""profile_photo"\s*:\s*\{[^{}]{0,220}?"id"\s*:\s*"(\d{5,25})"""").findAll(html).take(3).forEach {
+            ids.add(it.groupValues[1])
+        }
+        Regex(""""profile_pic_fbid"\s*:\s*"(\d{5,25})"""").findAll(html).take(3).forEach {
+            ids.add(it.groupValues[1])
+        }
+        return ids.toList()
+    }
+
+    /**
+     * Fetches the public Graph picture JSON endpoint for a numeric Facebook user ID.
+     * Skips default silhouettes; respects Facebook's server-side lock/privacy rules.
+     */
+    private fun fetchGraphPublicPicture(userId: String): String? {
+        if (!userId.matches(Regex("^\\d{5,22}$"))) return null
+        val url = "https://graph.facebook.com/$userId/picture?width=2048&height=2048&redirect=false"
+        val req = Request.Builder()
+            .url(url)
+            .get()
+            .header("User-Agent", DESKTOP_UA)
+            .header("Accept", "application/json")
+            .build()
+        return try {
+            httpClient.newCall(req).execute().use { resp ->
+                if (resp.code !in 200..299) return null
+                val body = resp.body?.string().orEmpty()
+                val data = JSONObject(body).optJSONObject("data") ?: return null
+                if (data.optBoolean("is_silhouette", false)) return null
+                val picUrl = data.optString("url").takeIf { it.isNotBlank() }?.let(::cleanFbUrl)
+                picUrl?.takeIf { isValidPhotoUrl(it) && !isSilhouetteUrl(it) }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseRelayContextItems(html: String): List<String> {
+        val items = linkedSetOf<String>()
+        val anchorRegex = Regex(""""(?:timeline_context_items|profile_tile_items|intro_card_items)"\s*:\s*""")
+        anchorRegex.findAll(html).take(12).forEach { match ->
+            val windowEnd = minOf(html.length, match.range.last + 2500)
+            val window = html.substring(match.range.last, windowEnd)
+            Regex(""""text"\s*:\s*\{\s*"text"\s*:\s*"([^"\\]{2,140}(?:\\.[^"\\]{0,60})*)"""").findAll(window).forEach { m ->
+                val decoded = decodeJsonString(m.groupValues[1])?.let(::normalizeSpaces)
+                if (!decoded.isNullOrBlank()) items.add(decoded)
+            }
+        }
+        return items.toList()
+    }
+
+    private fun isNoisyContextText(lower: String): Boolean {
+        if (lower.startsWith("http://") || lower.startsWith("https://")) return true
+        val blocked = listOf(
+            "see all", "edit ", "add ", "manage ", "learn more", "privacy",
+            "report ", "block ", "log in", "sign up", "create new account",
+            "forgot password", "more options", "loading", "photos", "videos",
+            "friends", "posts", "about", "reels", "mentions", "check-ins",
+            "message", "follow", "unfollow", "like", "share", "comment",
+            "profile locked", "locked his profile", "locked her profile",
+            "locked their profile", "you can't see", "only his friends",
+            "only her friends", "only their friends"
+        )
+        return blocked.any { lower == it.trim() || lower.contains(it) }
+    }
+
     private fun extractUserId(html: String, url: String): String? {
         Regex("[?&]id=(\\d{5,22})").find(url)?.groupValues?.getOrNull(1)?.let { return it }
         Regex("fb://profile/(\\d{5,22})").find(html)?.groupValues?.getOrNull(1)?.let { return it }
@@ -1001,9 +1194,17 @@ object FbDirectProfileExtractor {
         return host.endsWith("fbcdn.net") || host.endsWith("fbsbx.com") || host.endsWith("facebook.com")
     }
 
+    private fun isSilhouetteUrl(url: String): Boolean {
+        val lower = url.lowercase(Locale.US)
+        return lower.contains("10790484_") ||
+            lower.contains("10354686_458448150919853_") ||
+            lower.contains("silhouette")
+    }
+
     private fun isTinyOrAssetUrl(url: String): Boolean {
         val lower = url.lowercase(Locale.US)
-        return lower.contains("rsrc.php") ||
+        return isSilhouetteUrl(lower) ||
+            lower.contains("rsrc.php") ||
             lower.contains("static.xx.fbcdn.net") ||
             lower.contains("/emoji/") ||
             lower.contains("t39.1997-6") || // sticker/icon CDN path

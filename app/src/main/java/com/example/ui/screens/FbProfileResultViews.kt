@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -115,7 +116,6 @@ fun FbProfileResultCard(
     val data = response.data ?: return
     val context = LocalContext.current
     val fbImageLoader = remember(context) { FbImageLoaderHelper.getImageLoader(context) }
-    var showPrivateFields by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -315,12 +315,25 @@ fun FbProfileResultCard(
                         .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = data.name ?: "Name Not Public",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = data.name ?: "Name Not Public",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        if (data.verified) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = "Verified account",
+                                tint = AccentFacebook,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -508,66 +521,6 @@ fun FbProfileResultCard(
         // 3. Photos Grid (Exact >10 / ≤10 rule + HD profile pic & cover always first)
         if (data.hasAnyPhotos()) {
             FbPhotosSectionCard(data = data, onOpenPhoto = onOpenPhoto)
-        }
-
-        // 4. Collapsible Private / Not Set note (NO empty rows, NO unlock button!)
-        if (response.restrictedFields.isNotEmpty()) {
-            SaasCard(cornerRadius = 18.dp) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showPrivateFields = !showPrivateFields }
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("fb_restricted_fields_toggle"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Lock,
-                            contentDescription = "Private fields",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp)
-                        )
-                        Text(
-                            text = "Private or not set (${response.restrictedFields.size} fields)",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = if (showPrivateFields) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = if (showPrivateFields) "Collapse" else "Expand",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    AnimatedVisibility(visible = showPrivateFields) {
-                        FlowRow(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            response.restrictedFields.forEach { field ->
-                                Surface(
-                                    shape = RoundedCornerShape(99.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant)
-                                ) {
-                                    Text(
-                                        text = "🔒 ${FbInputValidator.prettifyRestrictedField(field)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -1143,9 +1096,13 @@ private fun buildAboutRows(data: FbProfileData): List<AboutDisplayRow> = buildLi
         add(AboutDisplayRow(Icons.Rounded.Person, "Other Names", data.otherNames.joinToString(", ")))
     }
     data.quotes?.let { add(AboutDisplayRow(Icons.Rounded.FormatQuote, "Favorite Quotes", it)) }
+    data.joinedDate?.let { add(AboutDisplayRow(Icons.Rounded.Public, "Joined", it)) }
     data.website?.let { add(AboutDisplayRow(Icons.Rounded.Link, "Website", it)) }
     data.email?.let { add(AboutDisplayRow(Icons.Rounded.Email, "Email", it)) }
     data.phone?.let { add(AboutDisplayRow(Icons.Rounded.Phone, "Phone", it)) }
+    data.extraPublicInfo.distinct().take(10).forEach { line ->
+        add(AboutDisplayRow(Icons.Rounded.Public, "Public Info", line))
+    }
 }
 
 @Composable
