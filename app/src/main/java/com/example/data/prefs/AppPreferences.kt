@@ -45,6 +45,7 @@ class AppPreferences(private val context: Context) {
         private val KEY_LAST_ACTIVE_MILLIS = longPreferencesKey("local_last_active_millis_v1")
         private val KEY_SELECTED_SERVERS_JSON = stringPreferencesKey("selected_api_servers_v1")
         private val KEY_AI_AUTO_CAPTION = booleanPreferencesKey("ai_chat_auto_caption_v1")
+        private val KEY_FB_PROFILE_BACKEND_URL = stringPreferencesKey("fb_profile_backend_url_v1")
     }
 
     val isDarkMode: Flow<Boolean> = context.dataStore.data.map { prefs ->
@@ -72,6 +73,10 @@ class AppPreferences(private val context: Context) {
 
     val autoCaptionInChat: Flow<Boolean> = context.dataStore.data.map { prefs ->
         prefs[KEY_AI_AUTO_CAPTION] ?: true
+    }
+
+    val fbProfileBackendUrl: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[KEY_FB_PROFILE_BACKEND_URL].orEmpty()
     }
 
     suspend fun setDarkMode(enabled: Boolean) {
@@ -122,6 +127,17 @@ class AppPreferences(private val context: Context) {
     suspend fun setAutoCaptionInChat(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[KEY_AI_AUTO_CAPTION] = enabled
+        }
+    }
+
+    suspend fun setFbProfileBackendUrl(url: String) {
+        context.dataStore.edit { prefs ->
+            val cleaned = url.trim().trimEnd('/')
+            if (cleaned.isEmpty()) {
+                prefs.remove(KEY_FB_PROFILE_BACKEND_URL)
+            } else {
+                prefs[KEY_FB_PROFILE_BACKEND_URL] = cleaned
+            }
         }
     }
 

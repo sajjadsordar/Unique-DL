@@ -104,6 +104,7 @@ import com.example.ui.components.SplashIntroOverlay
 import com.example.ui.components.WelcomeNameOverlay
 import com.example.ui.screens.AiChatScreen
 import com.example.ui.screens.AudioGapCutterScreen
+import com.example.ui.screens.FbProfileViewerScreen
 import com.example.ui.screens.MasterDashboardScreen
 import com.example.ui.screens.NewsCardStudioScreen
 import com.example.ui.screens.NumberLookupHubScreen
@@ -116,6 +117,7 @@ import com.example.ui.theme.SRMasterKitTheme
 import com.example.ui.viewmodel.AiChatViewModel
 import com.example.ui.viewmodel.AudioGapCutterViewModel
 import com.example.ui.viewmodel.DisplayNameState
+import com.example.ui.viewmodel.FbProfileViewModel
 import com.example.ui.viewmodel.MasterViewModel
 import com.example.ui.viewmodel.NewsCardViewModel
 import com.example.ui.viewmodel.ScriptSplitterViewModel
@@ -140,6 +142,7 @@ class MainActivity : ComponentActivity() {
             val videoSplitterViewModel: VideoSplitterViewModel = viewModel()
             val scriptSplitterViewModel: ScriptSplitterViewModel = viewModel()
             val thumbnailStudioViewModel: ThumbnailStudioViewModel = viewModel()
+            val fbProfileViewModel: FbProfileViewModel = viewModel()
             val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
 
             SRMasterKitTheme(darkTheme = isDarkMode) {
@@ -151,6 +154,7 @@ class MainActivity : ComponentActivity() {
                     videoSplitterViewModel = videoSplitterViewModel,
                     scriptSplitterViewModel = scriptSplitterViewModel,
                     thumbnailStudioViewModel = thumbnailStudioViewModel,
+                    fbProfileViewModel = fbProfileViewModel,
                     pendingSharedText = pendingSharedText,
                     onConsumeSharedText = { pendingSharedText = null }
                 )
@@ -189,6 +193,7 @@ private const val ROUTE_AUDIO_GAP_CUTTER = "audio_gap_cutter"
 private const val ROUTE_VIDEO_SPLITTER = "video_splitter_studio"
 private const val ROUTE_SCRIPT_SPLITTER = "script_splitter_studio"
 private const val ROUTE_THUMBNAIL_STUDIO = "thumbnail_studio"
+private const val ROUTE_FB_PROFILE_VIEWER = "fb_profile_viewer"
 
 @Composable
 private fun UniqueDlApp(
@@ -199,6 +204,7 @@ private fun UniqueDlApp(
     videoSplitterViewModel: VideoSplitterViewModel,
     scriptSplitterViewModel: ScriptSplitterViewModel,
     thumbnailStudioViewModel: ThumbnailStudioViewModel,
+    fbProfileViewModel: FbProfileViewModel,
     pendingSharedText: String? = null,
     onConsumeSharedText: () -> Unit = {}
 ) {
@@ -211,6 +217,7 @@ private fun UniqueDlApp(
     val videoSplitterUiState by videoSplitterViewModel.uiState.collectAsStateWithLifecycle()
     val scriptSplitterUiState by scriptSplitterViewModel.uiState.collectAsStateWithLifecycle()
     val thumbnailStudioUiState by thumbnailStudioViewModel.uiState.collectAsStateWithLifecycle()
+    val fbProfileUiState by fbProfileViewModel.uiState.collectAsStateWithLifecycle()
     val isDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
     val displayNameState by viewModel.displayNameState.collectAsStateWithLifecycle()
     var showSplash by rememberSaveable { mutableStateOf(pendingSharedText.isNullOrBlank()) }
@@ -424,6 +431,11 @@ private fun UniqueDlApp(
                                             thumbnailStudioViewModel.refreshSavedCustomFonts()
                                             thumbnailStudioViewModel.refreshSavedProjects()
                                             navController.navigate(ROUTE_THUMBNAIL_STUDIO) {
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                        onOpenFbProfileViewer = {
+                                            navController.navigate(ROUTE_FB_PROFILE_VIEWER) {
                                                 launchSingleTop = true
                                             }
                                         }
@@ -821,6 +833,54 @@ private fun UniqueDlApp(
                                         onImportProjectFileUri = thumbnailStudioViewModel::importProjectFileUri,
                                         onSaveHd = thumbnailStudioViewModel::saveThumbnailToGallery,
                                         onDismissMessages = thumbnailStudioViewModel::dismissMessages
+                                    )
+                                }
+
+                                composable(
+                                    route = ROUTE_FB_PROFILE_VIEWER,
+                                    enterTransition = {
+                                        slideInHorizontally(
+                                            initialOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(230, easing = SmoothDecelEasing)
+                                        ) + fadeIn(animationSpec = tween(190, easing = SmoothDecelEasing))
+                                    },
+                                    exitTransition = {
+                                        fadeOut(animationSpec = tween(130, easing = SmoothDecelEasing))
+                                    },
+                                    popEnterTransition = {
+                                        fadeIn(animationSpec = tween(170, easing = SmoothDecelEasing))
+                                    },
+                                    popExitTransition = {
+                                        slideOutHorizontally(
+                                            targetOffsetX = { fullWidth -> fullWidth / 5 },
+                                            animationSpec = tween(200, easing = SmoothDecelEasing)
+                                        ) + fadeOut(animationSpec = tween(150, easing = SmoothDecelEasing))
+                                    }
+                                ) {
+                                    FbProfileViewerScreen(
+                                        uiState = fbProfileUiState,
+                                        onBack = { navController.popBackStack() },
+                                        onSetMode = fbProfileViewModel::setMode,
+                                        onSingleUrlChange = fbProfileViewModel::updateSingleUrl,
+                                        onBatchUrlsChange = fbProfileViewModel::updateBatchUrls,
+                                        onToggleCookiePanel = fbProfileViewModel::toggleCookiePanel,
+                                        onCookieChange = fbProfileViewModel::updateSessionCookie,
+                                        onClearCookie = fbProfileViewModel::clearSessionCookie,
+                                        onOpenServerDialog = fbProfileViewModel::openServerDialog,
+                                        onCloseServerDialog = fbProfileViewModel::closeServerDialog,
+                                        onSaveBackendUrl = fbProfileViewModel::saveBackendUrl,
+                                        onCheckHealth = { fbProfileViewModel.checkServerHealth() },
+                                        onOpenDisclaimer = fbProfileViewModel::openDisclaimerDialog,
+                                        onCloseDisclaimer = fbProfileViewModel::closeDisclaimerDialog,
+                                        onClearCache = fbProfileViewModel::clearCache,
+                                        onDismissNotice = fbProfileViewModel::dismissNotice,
+                                        onFetchSingle = fbProfileViewModel::fetchSingleProfile,
+                                        onFetchPublicPreview = fbProfileViewModel::fetchDirectPublicPreview,
+                                        onFetchBatch = fbProfileViewModel::fetchBatchProfiles,
+                                        onOpenBatchDetail = fbProfileViewModel::openBatchItemDetail,
+                                        onCloseBatchDetail = fbProfileViewModel::closeBatchItemDetail,
+                                        onOpenPhoto = fbProfileViewModel::openFullscreenPhoto,
+                                        onClosePhoto = fbProfileViewModel::closeFullscreenPhoto
                                     )
                                 }
                             }

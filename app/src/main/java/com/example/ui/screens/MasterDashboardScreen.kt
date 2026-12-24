@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Newspaper
+import androidx.compose.material.icons.rounded.PersonSearch
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.PhotoSizeSelectActual
 import androidx.compose.material.icons.rounded.Splitscreen
@@ -86,6 +87,7 @@ import com.example.ui.components.PlatformLauncherIcon
 import com.example.ui.components.SaasCard
 import com.example.ui.components.bouncyClickable
 import com.example.ui.components.toolIconFor
+import com.example.ui.theme.AccentFacebook
 import com.example.ui.theme.BrandAmber
 import com.example.ui.theme.BrandAmberLight
 import com.example.ui.theme.BrandAurora
@@ -118,6 +120,7 @@ fun MasterDashboardScreen(
     onOpenVideoSplitter: () -> Unit = {},
     onOpenScriptSplitter: () -> Unit = {},
     onOpenThumbnailStudio: () -> Unit = {},
+    onOpenFbProfileViewer: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -707,6 +710,15 @@ fun MasterDashboardScreen(
                             },
                             modifier = Modifier.testTag("home_open_script_splitter")
                         )
+
+                        // Featured Facebook Profile Info Viewer (Public-only + optional FastAPI backend)
+                        FbProfileViewerPromoCard(
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onOpenFbProfileViewer()
+                            },
+                            modifier = Modifier.testTag("home_open_fb_profile_viewer")
+                        )
                     }
                 }
             }
@@ -1290,6 +1302,105 @@ private fun ThumbnailStudioPromoCard(
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = "Open YT Thumbnail Studio",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FbProfileViewerPromoCard(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SaasCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .bouncyClickable(onClick = onClick),
+        cornerRadius = 24.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        colors = listOf(
+                            AccentFacebook.copy(alpha = 0.16f),
+                            BrandEmerald.copy(alpha = 0.08f),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(
+                        Brush.linearGradient(listOf(AccentFacebook, Color(0xFF0D47A1)))
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PersonSearch,
+                    contentDescription = "FB Profile Info Viewer",
+                    tint = Color.White,
+                    modifier = Modifier.size(23.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(
+                        text = "FB Profile Info Viewer",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = AccentFacebook.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = "Public • Beta",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = AccentFacebook,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "পাবলিক প্রোফাইল লিংক থেকে বায়ো, অ্যাবাউট, ফটো গ্রিড ও ব্যাচ (≤২০) দেখুন",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                    contentDescription = "Open FB Profile Info Viewer",
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp)
                 )
