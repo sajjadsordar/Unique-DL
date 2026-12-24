@@ -383,20 +383,36 @@ class FacebookPublicExtractor:
             if not re.fullmatch(r"\d+", seg):
                 result["username"] = seg
 
-        # Public cover photo URL hint in embedded script JSON
-        cover_match = re.search(r'"coverPhoto"\s*:\s*\{[^{}]{0,400}?"uri"\s*:\s*"(https:[^"]+)"', html)
-        if cover_match:
-            cover_url = cover_match.group(1).replace("\\/", "/")
-            if _is_safe_image_url(cover_url):
-                result["cover_photo"] = cover_url
+        # Public cover photo URL hint in embedded Relay JSON (supports nested photo.image.uri)
+        for anchor in re.finditer(r'"(?:cover_photo|focused_cover_photo|coverPhoto|profile_cover_photo)"\s*:\s*\{', html):
+            window = html[anchor.end() : anchor.end() + 1400]
+            for c_match in re.finditer(r'"(?:uri|url|source)"\s*:\s*"(https:(?:\\/|/)[^"]*scontent[^"]+)"', window):
+                cover_url = c_match.group(1).replace("\\/", "/").replace("\\u0026", "&")
+                if _is_safe_image_url(cover_url) and "t39.1997-6" not in cover_url:
+                    result["cover_photo"] = cover_url
+                    break
+            if result["cover_photo"]:
+                break
 
-        # Public high-res image URIs exposed in timeline markup
-        raw_imgs = re.findall(r'"uri"\s*:\s*"(https:\\/\\/scontent[^"]+)"', html)
+        # Public high-res image URIs exposed in timeline / photos markup (escaped or unescaped)
+        raw_imgs = re.findall(r'"(?:uri|url|src|source)"\s*:\s*"(https:(?:\\/|/)scontent[^"]+)"', html)
+        raw_imgs += re.findall(r'<img[^>]+src=["\'](https://scontent[^"\']+)["\']', html, flags=re.I)
+        best_by_asset: Dict[str, Tuple[int, str]] = {}
         for u in raw_imgs:
             decoded = u.replace("\\/", "/").replace("\\u0026", "&")
-            if _is_safe_image_url(decoded):
-                result["json_photos"].append(decoded)
-        result["json_photos"] = _dedupe_preserve(result["json_photos"])
+            lower = decoded.lower()
+            if not _is_safe_image_url(decoded):
+                continue
+            if any(bad in lower for bad in ("rsrc.php", "static.xx.fbcdn.net", "/emoji/", "t39.1997-6", "p50x50", "s50x50", "s100x100", "s130x130", "cp0_")):
+                continue
+            key_match = re.search(r"/(\d{5,}_\d{5,}_\d+[^/?&]*)", decoded)
+            asset_key = key_match.group(1) if key_match else decoded.split("?", 1)[0]
+            dim = re.search(r"[sp](\d{2,4})x(\d{2,4})", decoded)
+            score = max(int(dim.group(1)), int(dim.group(2))) if dim else 1200
+            prev = best_by_asset.get(asset_key)
+            if prev is None or score > prev[0]:
+                best_by_asset[asset_key] = (score, decoded)
+        result["json_photos"] = [v[1] for v in best_by_asset.values()]
 
         return result
 
@@ -543,6 +559,31 @@ class FacebookPublicExtractor:
             raise ExtractorError("login_required", "Facebook requires login to view this profile.", 403)
 
         www_data = self._extract_from_www_html(html, final_url)
+
+        # 1b) Also inspect public /photos_by and /photos tabs for uploaded photos & HD cover
+        photo_tab_urls: List[str] = []
+        if www_data.get("user_id"):
+            photo_tab_urls = [
+                f"https://www.facebook.com/profile.php?id={www_data['user_id']}&sk=photos_by",
+                f"https://www.facebook.com/profile.php?id={www_data['user_id']}&sk=photos",
+            ]
+        elif www_data.get("username"):
+            photo_tab_urls = [
+                f"https://www.facebook.com/{www_data['username']}/photos_by",
+                f"https://www.facebook.com/{www_data['username']}/photos",
+            ]
+        merged_photos = list(www_data.get("json_photos", []))
+        for tab_url in photo_tab_urls:
+            try:
+                t_status, t_final, t_html = self._safe_get(session, tab_url, DESKTOP_HEADERS)
+                if t_status == 200 and t_html and "login_form" not in t_html.lower():
+                    tab_parsed = self._extract_from_www_html(t_html, t_final)
+                    if not www_data.get("cover_photo") and tab_parsed.get("cover_photo"):
+                        www_data["cover_photo"] = tab_parsed["cover_photo"]
+                    merged_photos.extend(tab_parsed.get("json_photos", []))
+            except ExtractorError:
+                pass
+        www_data["json_photos"] = _dedupe_preserve(merged_photos)
 
         # 2) Best-effort public mbasic About lookup (only visible to guest or supplied cookie)
         about_data: Dict[str, Any] = {
