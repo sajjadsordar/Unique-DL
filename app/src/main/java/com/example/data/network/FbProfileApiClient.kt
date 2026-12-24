@@ -89,13 +89,18 @@ class FbProfileApiClient {
                         latencyMs = elapsed
                     )
                 }
-                val ok = runCatching {
-                    JSONObject(body).optString("status").equals("ok", ignoreCase = true)
-                }.getOrDefault(false)
+                val parsed = runCatching { JSONObject(body) }.getOrNull()
+                val ok = parsed?.optString("status")?.equals("ok", ignoreCase = true) == true
+                val serverCookieOn = parsed?.optBoolean("server_cookie_configured", false) == true
                 FbHealthResult(
                     isHealthy = ok,
-                    message = if (ok) "Backend online (${elapsed}ms)" else "Unexpected health response",
-                    latencyMs = elapsed
+                    message = when {
+                        ok && serverCookieOn -> "Backend online (${elapsed}ms) • Server cookie active"
+                        ok -> "Backend online (${elapsed}ms)"
+                        else -> "Unexpected health response"
+                    },
+                    latencyMs = elapsed,
+                    serverCookieConfigured = serverCookieOn
                 )
             }
         } catch (e: SocketTimeoutException) {

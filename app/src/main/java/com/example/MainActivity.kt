@@ -865,6 +865,7 @@ private fun UniqueDlApp(
                                         onBatchUrlsChange = fbProfileViewModel::updateBatchUrls,
                                         onToggleCookiePanel = fbProfileViewModel::toggleCookiePanel,
                                         onCookieChange = fbProfileViewModel::updateSessionCookie,
+                                        onSaveCookie = fbProfileViewModel::saveCookieOnDevice,
                                         onClearCookie = fbProfileViewModel::clearSessionCookie,
                                         onOpenServerDialog = fbProfileViewModel::openServerDialog,
                                         onCloseServerDialog = fbProfileViewModel::closeServerDialog,

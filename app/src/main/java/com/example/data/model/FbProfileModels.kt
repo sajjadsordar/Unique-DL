@@ -214,7 +214,8 @@ data class FbBatchResponse(
 data class FbHealthResult(
     val isHealthy: Boolean,
     val message: String,
-    val latencyMs: Long = 0L
+    val latencyMs: Long = 0L,
+    val serverCookieConfigured: Boolean = false
 )
 
 object FbInputValidator {

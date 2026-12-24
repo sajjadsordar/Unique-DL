@@ -101,6 +101,7 @@ fun FbProfileViewerScreen(
     onBatchUrlsChange: (String) -> Unit,
     onToggleCookiePanel: () -> Unit,
     onCookieChange: (String) -> Unit,
+    onSaveCookie: () -> Unit,
     onClearCookie: () -> Unit,
     onOpenServerDialog: () -> Unit,
     onCloseServerDialog: () -> Unit,
@@ -503,21 +504,34 @@ fun FbProfileViewerScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
+                                    val serverCookieOn = uiState.healthResult?.serverCookieConfigured == true
                                     Icon(
                                         imageVector = Icons.Rounded.Cookie,
-                                        contentDescription = "Optional cookie",
-                                        tint = if (uiState.sessionCookieInput.isNotBlank()) BrandAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        contentDescription = "Session cookie",
+                                        tint = when {
+                                            serverCookieOn || uiState.isCookieSavedOnDevice -> EmeraldSuccess
+                                            uiState.sessionCookieInput.isNotBlank() -> BrandAmber
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "Optional Cookie (Advanced)",
+                                            text = when {
+                                                serverCookieOn -> "Server Cookie Active (Always On)"
+                                                uiState.isCookieSavedOnDevice -> "Cookie Saved on Phone (Encrypted)"
+                                                else -> "Optional Cookie (Save Once)"
+                                            },
                                             style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = uiState.maskedCookiePreview,
+                                            text = if (serverCookieOn && uiState.sessionCookieInput.isBlank()) {
+                                                "Managed on backend .env — no cookie needed here"
+                                            } else {
+                                                uiState.maskedCookiePreview
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -552,7 +566,7 @@ fun FbProfileViewerScreen(
                                                     modifier = Modifier.size(16.dp)
                                                 )
                                                 Text(
-                                                    text = "Your 'xs' cookie is a private session key — NEVER share it. It is kept only in RAM for your request, never logged, and sent exclusively over HTTPS to your own backend.",
+                                                    text = "Your 'xs' cookie is a private session key — NEVER share it. Best option: set FB_COOKIE in your backend .env so you never need it on the phone. If saved here, it is encrypted with Android Keystore, excluded from cloud backups, never logged, and sent only over HTTPS.",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurface
                                                 )
@@ -562,7 +576,7 @@ fun FbProfileViewerScreen(
                                             value = uiState.sessionCookieInput,
                                             onValueChange = onCookieChange,
                                             label = { Text("Your own cookie (c_user=...; xs=...)") },
-                                            placeholder = { Text("Leave empty for Guest / Public mode") },
+                                            placeholder = { Text("Paste once & save, or keep FB_COOKIE on backend") },
                                             singleLine = true,
                                             visualTransformation = PasswordVisualTransformation(),
                                             shape = RoundedCornerShape(12.dp),
@@ -571,12 +585,32 @@ fun FbProfileViewerScreen(
                                                 .testTag("fb_cookie_input")
                                         )
                                         if (uiState.sessionCookieInput.isNotBlank()) {
-                                            OutlinedButton(
-                                                onClick = onClearCookie,
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.fillMaxWidth()
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                Text("Clear Cookie (Switch to Guest Mode)")
+                                                Button(
+                                                    onClick = onSaveCookie,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("fb_save_cookie_btn")
+                                                ) {
+                                                    Text(
+                                                        text = if (uiState.isCookieSavedOnDevice) "Update Saved" else "Save Always",
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = onClearCookie,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("fb_clear_cookie_btn")
+                                                ) {
+                                                    Text("Clear")
+                                                }
                                             }
                                         }
                                     }

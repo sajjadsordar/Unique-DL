@@ -21,6 +21,7 @@ import os
 import threading
 import time
 from collections import deque
+from pathlib import Path
 from typing import Any, Deque, Dict, List, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Request
@@ -28,6 +29,28 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from fb_extractor import ExtractorError, FacebookPublicExtractor, normalize_fb_url
+
+
+def _load_local_dotenv() -> None:
+    """Loads KEY=VALUE entries from local .env without overriding existing process env vars."""
+    env_path = Path(__file__).resolve().parent / ".env"
+    if not env_path.is_file():
+        return
+    try:
+        for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+            line = raw_line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip().strip('"').strip("'")
+            if key and key not in os.environ:
+                os.environ[key] = val
+    except OSError:
+        pass
+
+
+_load_local_dotenv()
 
 CACHE_TTL_SEC = 30 * 60
 IP_LIMIT_PER_MIN = 10
@@ -160,6 +183,10 @@ def _run_single(raw_url: str, cookie: Optional[str]) -> Dict[str, Any]:
     return result
 
 
+def _has_server_cookie() -> bool:
+    return bool(os.getenv("FB_COOKIE", "").strip())
+
+
 @app.get("/api/fb/health")
 def health() -> Dict[str, Any]:
     return {
@@ -167,6 +194,7 @@ def health() -> Dict[str, Any]:
         "service": "fb_profile_viewer",
         "cache": "redis" if _redis_client is not None else "memory",
         "max_batch_urls": MAX_BATCH_URLS,
+        "server_cookie_configured": _has_server_cookie(),
     }
 
 

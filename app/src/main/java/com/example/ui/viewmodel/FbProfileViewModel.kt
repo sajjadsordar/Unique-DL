@@ -11,6 +11,7 @@ import com.example.data.model.FbInputValidator
 import com.example.data.model.FbProfileResponse
 import com.example.data.network.FbProfileApiClient
 import com.example.data.prefs.AppPreferences
+import com.example.data.prefs.SecureCookieStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,8 +40,9 @@ data class FbProfileUiState(
     val batchUrlsInput: String = "",
     val backendBaseUrl: String = "",
     val backendUrlError: String? = null,
-    // Strictly in-memory session cookie (never persisted to disk, never logged).
+    // Session cookie held in RAM; optionally encrypted on-device via Android Keystore when saved.
     val sessionCookieInput: String = "",
+    val isCookieSavedOnDevice: Boolean = false,
     val maskedCookiePreview: String = "Guest mode (no cookie)",
     val showCookiePanel: Boolean = false,
     val showServerDialog: Boolean = false,
@@ -58,12 +60,23 @@ data class FbProfileUiState(
 class FbProfileViewModel(application: Application) : AndroidViewModel(application) {
 
     private val prefs = AppPreferences(application.applicationContext)
+    private val secureCookieStore = SecureCookieStore(application.applicationContext)
     private val apiClient = FbProfileApiClient()
 
     private val _uiState = MutableStateFlow(FbProfileUiState())
     val uiState: StateFlow<FbProfileUiState> = _uiState.asStateFlow()
 
     init {
+        val savedCookie = secureCookieStore.loadCookie()
+        if (!savedCookie.isNullOrBlank()) {
+            _uiState.update {
+                it.copy(
+                    sessionCookieInput = savedCookie,
+                    isCookieSavedOnDevice = true,
+                    maskedCookiePreview = "Saved (encrypted) • ${FbInputValidator.maskCookieForDisplay(savedCookie)}"
+                )
+            }
+        }
         viewModelScope.launch {
             prefs.fbProfileBackendUrl.collect { savedUrl ->
                 _uiState.update { it.copy(backendBaseUrl = savedUrl) }
@@ -91,17 +104,46 @@ class FbProfileViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update {
             it.copy(
                 sessionCookieInput = rawCookie,
-                maskedCookiePreview = FbInputValidator.maskCookieForDisplay(rawCookie)
+                maskedCookiePreview = if (it.isCookieSavedOnDevice && rawCookie.isNotBlank()) {
+                    "Unsaved edit • ${FbInputValidator.maskCookieForDisplay(rawCookie)}"
+                } else {
+                    FbInputValidator.maskCookieForDisplay(rawCookie)
+                }
             )
         }
     }
 
+    fun saveCookieOnDevice() {
+        val raw = _uiState.value.sessionCookieInput.trim()
+        if (raw.isEmpty()) {
+            clearSessionCookie()
+            return
+        }
+        val saved = secureCookieStore.saveCookie(raw)
+        if (saved) {
+            _uiState.update {
+                it.copy(
+                    sessionCookieInput = raw,
+                    isCookieSavedOnDevice = true,
+                    maskedCookiePreview = "Saved (encrypted) • ${FbInputValidator.maskCookieForDisplay(raw)}",
+                    statusNotice = "Cookie saved securely on this phone (encrypted). You won't need to enter it again."
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(statusNotice = "Could not encrypt cookie on this device. It will stay in memory for this session.")
+            }
+        }
+    }
+
     fun clearSessionCookie() {
+        secureCookieStore.clearCookie()
         _uiState.update {
             it.copy(
                 sessionCookieInput = "",
+                isCookieSavedOnDevice = false,
                 maskedCookiePreview = "Guest mode (no cookie)",
-                statusNotice = "Cookie cleared from memory. Switched to Guest / Public mode."
+                statusNotice = "Saved cookie cleared. Switched to Guest / Public mode."
             )
         }
     }

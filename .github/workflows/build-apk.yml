@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 jobs:
   build-debug-apk:
@@ -204,13 +205,36 @@ jobs:
           APK_SIZE="$(wc -c < "${EXPECTED_APK}" | tr -d ' ')"
           echo "Verified debug APK: ${EXPECTED_APK} (${APK_SIZE} bytes)"
 
+      - name: Cleanup old workflow artifacts
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! command -v gh >/dev/null 2>&1; then
+            echo "gh CLI unavailable; skipping artifact cleanup."
+            exit 0
+          fi
+          OLD_IDS="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" \
+            --jq '.artifacts | sort_by(.created_at) | reverse | .[1:] | .[].id' 2>/dev/null || true)"
+          COUNT=0
+          for id in ${OLD_IDS}; do
+            if gh api -X DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${id}" >/dev/null 2>&1; then
+              COUNT=$((COUNT + 1))
+            fi
+          done
+          echo "Cleaned up ${COUNT} older workflow artifact(s)."
+
       - name: Upload debug APK artifact
         id: upload_artifact
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: app-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 3
 
       - name: Prepare APK and AAB release assets
         id: prepare_release_asset
@@ -323,12 +347,19 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          ARTIFACT_OUTCOME: ${{ steps.upload_artifact.outcome }}
           RELEASE_OUTCOME: ${{ steps.publish_release.outcome }}
           RELEASE_TAG: ${{ steps.publish_release.outputs.release_tag }}
           RELEASE_TITLE: ${{ steps.publish_release.outputs.release_title }}
           ASSET_NAME: ${{ steps.prepare_release_asset.outputs.asset_name }}
         run: |
           set -euo pipefail
+
+          if [[ "${ARTIFACT_OUTCOME}" == "success" ]]; then
+            ARTIFACT_NOTE="The normal GitHub Actions artifact \`app-debug-apk\` (3-day retention) is also available on this workflow run as a backup."
+          else
+            ARTIFACT_NOTE="Actions backup artifact upload was skipped (likely due to artifact storage quota), which does not affect the GitHub Release APK."
+          fi
 
           if [[ "${RELEASE_OUTCOME}" == "success" && -n "${RELEASE_TAG}" ]]; then
             RELEASE_URL="$(gh release view "${RELEASE_TAG}" --json url --jq '.url')"
@@ -346,9 +377,9 @@ jobs:
               echo "- **GitHub Release Page:** ${RELEASE_URL}"
               echo ""
               echo "Download the APK directly from the **Assets** section of the GitHub Release page above."
-              echo "The normal GitHub Actions artifact \`app-debug-apk\` is also available on this workflow run as a backup."
+              echo "${ARTIFACT_NOTE}"
             } >> "${GITHUB_STEP_SUMMARY}"
-          else
+          elif [[ "${ARTIFACT_OUTCOME}" == "success" ]]; then
             echo "::warning::GitHub Release publishing failed, but the debug APK build and Actions artifact upload succeeded."
             echo "Backup artifact available: app-debug-apk"
 
@@ -360,4 +391,7 @@ jobs:
               echo "- The debug APK build **succeeded**."
               echo "- The GitHub Actions artifact named \`app-debug-apk\` remains available for download from this workflow run."
             } >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "::error::Both GitHub Release publishing and Actions artifact upload failed."
+            exit 1
           fi
